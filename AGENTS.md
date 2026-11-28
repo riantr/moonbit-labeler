@@ -2,7 +2,7 @@
 
 Image & video annotation desktop app on a MoonBit + Proton native stack. One JSON file per
 image/video, 4 annotation primitives (rect / polygon / keypoint / binding), Pascal VOC + YOLO +
-COCO export, CEF shell via Proton 0.9.0, plus an optional headless `--stdio` JSON-RPC bridge for
+COCO export, CEF shell via Proton 0.10.1, plus an optional headless `--stdio` JSON-RPC bridge for
 non-CEF GUIs.
 
 **Domain-independent.** The primitives, class system, on-disk format, and exporters assume nothing
@@ -16,8 +16,10 @@ Video-mode details: see [doc/VIDEO_LABELING.md](doc/VIDEO_LABELING.md).
 
 - One-time CEF download into `~/.proton/store/` (measured ~850 MB per platform on Windows
   0.3.4): `proton_cli setup`. The CLI itself is a mooncakes binary package —
-  `moon install moonbit-community/proton_cli@0.9.0`, pinned to the proton version in
+  `moon install moonbit-community/proton_cli@0.10.1`, pinned to the proton version in
   `moon.mod` (Proton modules are lockstep-versioned).
+  **That install must run on MoonBit 0.10.x, not on 1.0** — see
+  "Toolchain pinning (2026-11-28)" below; 1.0.0-rc1 cannot build the CLI.
   **The command is `proton_cli setup`, not `proton_cli cef setup`.** The `cef`
   subcommand used to carry a `setup` action (0.3.4 had `cef setup` /
   `cef requirements`); from 0.5.x onwards `cef` only answers `requirements`, and the
@@ -135,7 +137,7 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
 
 - `app/`                   — runnable entry. `main.mbt` routes to one of two modes:
   - CEF/Proton (default): `@proton.asset(...).identifier(...).capability(...).run_or_abort()` —
-    the 0.9.0 `App` builder API that loads `frontend/dist/index.html` into a CEF webview.
+    the 0.10.1 `App` builder API that loads `frontend/dist/index.html` into a CEF webview.
     **`asset`, not `file`**: an asset entry resolves against the resource dir
     (`<exe dir>/Resources`), a file entry against the cwd — see the upstream-bug
     note above.
@@ -186,12 +188,13 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
   not a bare `moon build` output (the app links against libcef even in
   `--stdio` mode).
 - `target/proton-dist/`    — packaged exe + zip (gitignored).
-- `proton.project.json`    — 0.9.0 canonical app config: identifier, backend package path,
+- `proton.project.json`    — 0.10.1 canonical app config: identifier, backend package path,
   frontend dev/build commands, product name + version + output dir + formats.
   (The 0.1.12 `moon.proton` was removed in the 0.2.5 migration; the 0.2.5 → 0.3.3
-  migration kept the same `proton.project.json` schema, as did 0.4.0 and 0.9.0.)
-- `moon.mod`               — `riantr/moonbit_labeler` v0.2.18, depends on `moonbit-community/proton@0.9.0`,
-  `proton_contract@0.9.0`, and `riantr/moonbit_image@0.3.9`.
+  migration kept the same `proton.project.json` schema, as did 0.4.0, 0.9.0 and
+  0.10.1.)
+- `moon.mod`               — `riantr/moonbit_labeler` v0.2.19, depends on `moonbit-community/proton@0.10.1`,
+  `proton_contract@0.10.1`, and `riantr/moonbit_image@0.3.14`.
   The async runtime is **not** a declared dependency any more: it comes from the
   toolchain's builtin `moonbitlang/core` module, so `moonbitlang/core/async` is
   imported without any `moon.mod` entry (same as `moonbitlang/core/json`).
@@ -199,6 +202,61 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
   module with its own `moon.mod`. A prior vendored copy under
   `extensions/image/` was removed in commit b6dd1b1; do not reintroduce it without first
   re-reading the deletion rationale in that commit's message.
+
+## Toolchain pinning (2026-11-28) — the 1.0 / Proton 0.10.1 situation
+
+**The CI toolchain is pinned to `0.10.22+124d61d05`, deliberately, and it is not
+the newest one.** All three workflows set `MOONBIT_INSTALL_VERSION`, because
+both moon install scripts default to `latest` and `latest` is now MoonBit
+**1.0.0-rc1**.
+
+**Why 1.0 cannot be used for the whole pipeline:** `proton_cli` is installed
+by `moon install`, which *builds it from source*, and no published
+`proton_cli` builds against the 1.0 stdlib:
+
+| CLI version | Result under 1.0.0-rc1 |
+|---|---|
+| `0.10.1` (newest) | 3 errors — `Error [4021] Value CancellationHandler not found in package 'process'` at `proton_cli` lines 535 / 546 (`@process.CancellationHandler(async fn(pid) { ... })`) |
+| `0.9.0` | 2 errors — `proton_cefsetup`'s `read_into` (FixedArray vs MutArrayView) and `proton_package`'s `read_exactly_at`, both gone from the 1.0 stdlib |
+
+The root cause is one stdlib change: in 1.0, `moonbitlang/core/async/process`
+declares `struct CancellationHandler(async (Int32) -> Unit)` — **no longer
+exported** — and the API moved to `pub fn graceful_cancel(...)` /
+`pub fn hard_cancel()`. In 0.10.22 the same declaration is
+`pub(all) struct CancellationHandler(...)`, which is what `proton_cli` needs.
+
+**What does work under 1.0:** our own source. The tree compiles clean under
+*both* toolchains — measured on 1.0.0-rc1 and on 0.10.22+124d61d05:
+`moon fmt --check` exit 0, `moon check --target native` exit 0,
+`moon test` **87/87**. Proton 0.10.1 itself is source-compatible with both
+stds (the 0.9.0 → 0.10.1 bump was exactly what fixed 1.0: proton 0.9.0's
+`updater/http_fetch.mbt` used the pre-1.0 `async/http` API, and 1.0 changed
+`MessageBody` / `ClientConnection`).
+
+**How to reproduce the pinned toolchain locally** (moonup keeps several
+side by side):
+
+```powershell
+moonup list                                   # installed toolchains
+moonup run 0.10.22+124d61d05 moon --version   # run one command with it
+moonup run 0.10.22+124d61d05 moon install moonbit-community/proton_cli@0.10.1
+```
+
+The toolchain is downloadable by version too, which is what CI uses:
+`https://cli.moonbitlang.com/binaries/0.10.22%2B124d61d05/moonbit-<target>.zip`
+and `https://cli.moonbitlang.com/cores/core-0.10.22%2B124d61d05.zip` (the
+`+` is percent-encoded by the install scripts).
+
+**Reading the local toolchain version is a trap.** `moon --version` prints the
+*driver* binary's version (`0.1.20261126`), not the toolchain's. The
+toolchain version lives in `~/.moonup/toolchains/latest/version`
+(`1.0.0-rc1+3c0520448`). `moonc --version` is honest (`v1.0.0-rc1`).
+
+**When the next toolchain bump happens:** check whether upstream shipped a
+`proton_cli` that builds against it. If yes, move the pin forward. If no,
+the pin stays and the upgrade is blocked on upstream — a local patch to
+`proton_cli` is *not* an option, because the CLI is installed from the
+registry and the lockstep pin has to match what `moon.mod` declares.
 
 ## Dependency / toolchain notes (2026-11-12)
 
@@ -264,12 +322,15 @@ learn.
   argument-less `@async.is_being_cancelled()`. `app_entry.mbt`'s anchor
   function uses it.
 - **Proton 0.9.0 turned the `App` builder from chainable to
-  statement-style.** Every setter changed from `-> Self` to `-> Unit`, so
+  statement-style, and 0.10.1 keeps it that way.** Every setter changed from
+  `-> Self` to `-> Unit`, so
   `@proton.file(...).identifier(...).capability(...).run_or_abort()` no
   longer type-checks. Hold the app in a local and call the setters
   statement by statement. `proton/extension`, `proton/command`,
   `proton/core` and `proton_contract` are otherwise source-compatible
-  (`Json` → `@json.Json`, `TaskGroup[Unit]` → `TaskGroup`).
+  (`Json` → `@json.Json`, `TaskGroup[Unit]` → `TaskGroup`). The 0.9.0 →
+  0.10.1 bump needed **no source change at all** in this repo — the same
+  builder API, the same `@proton_contract.Command` shape.
 - **`Bytes::to_string()` is a DEBUG renderer, not a text conversion.**
   `b"{\"id\":1}".to_string()` returns `b"{\x22id\x22:1}"` — the literal
   form with escaped bytes — while `@utf8.decode(bytes)` returns the
@@ -404,7 +465,7 @@ learn.
   After any change under `frontend/src/`, re-run `npm run build` (or let `proton_cli dev`
   rebuild) before the change is visible in the packaged binary.
 - CEF runtime, Proton native prebuilts, `target/`, and `_build/` are all gitignored. The
-  documented target is **Proton 0.9.0 + CEF 150.0.19**.
+  documented target is **Proton 0.10.1 + CEF 150.0.19**.
 - **Proton 0.3.3 moved the CEF install out of the repo.** The old
   `.proton/runtimes/` layout (Proton 0.1.12 / 0.2.5) is gone. 0.3.3's
   `proton/build.mjs` resolves the SDK to
@@ -414,7 +475,8 @@ learn.
   relative to that. Each platform entry measures **~850 MB** on Windows 0.3.4, so budget
   roughly 1 GB per platform rather than the ~150 MB the pre-0.3.3 `.proton/runtimes/`
   layout needed. Populate it with `proton_cli setup`. Note that Proton 0.9.0
-  no longer writes a repo-local `.proton/runtime.json` — `proton_version` /
+  and later (0.10.1 included) no longer write a repo-local `.proton/runtime.json` —
+  `proton_version` /
   `cef_version` were fields of that 0.2.5-era file. Verify the installed
   runtime with `proton_cli doctor --verbose` instead: it prints the CEF
   archive it resolved (e.g. `cef_binary_150.0.19+gcf60f42+...`) and the
@@ -425,6 +487,9 @@ learn.
   ordinary mooncakes binary package: `moon install moonbit-community/proton_cli@<version>`.
   Pin the version — all published Proton modules share one lockstep version, so an unpinned
   install floats to the newest release and silently drifts out of lockstep with `moon.mod`.
+  **And note that the install itself is toolchain-bound**: `moon install` builds the CLI
+  from source, and the CLI matching Proton 0.10.1 does not build on MoonBit 1.0.0-rc1 —
+  see "Toolchain pinning (2026-11-28)" above.
 - **A warm `_build/` hides missing build prerequisites.** Reused `.obj`
   files mean the C compiler is never re-invoked, so a developer machine
   can pass `moon test` / `moon build` while a clean checkout fails
@@ -449,11 +514,24 @@ learn.
 > entirely. It builds and passes on the current toolchain again; see below.
 
 > **Updated 2026-11-12 — `app_moui/` builds and its full suite passes on
-> moon 0.1.20261104 with `moui@0.6.1`.** `app_moui/moon.mod` is now:
+> moon 0.1.20261104 with `moui@0.6.1`.** `app_moui/moon.mod` was then:
 >
 >     "wzzc-dev/moui@0.6.1",
 >     "riantr/moonbit_image@0.3.9",
 >     "moonbitlang/x@0.5.6",
+>
+> (superseded on 2026-11-28 — see the next block for the current pins.)
+> **Updated 2026-11-28 — `app_moui/` still builds and its full suite still
+> passes (365/365) after `riantr/moonbit_image` 0.3.9 → 0.3.14 and
+> `moonbitlang/x` 0.5.6 → 0.5.9.** `moui` stays at **0.6.1**: the registry
+> now has 0.10.1, but that is a four-minor-version jump on a spike module
+> whose upstream has a known `@views.button` rendering bug, so it is a
+> separate piece of work rather than something to smuggle into a release.
+> `app_moui/moon.mod` is now:
+>
+>     "wzzc-dev/moui@0.6.1",
+>     "riantr/moonbit_image@0.3.14",
+>     "moonbitlang/x@0.5.9",
 >
 > **The `Milky2018/css@0.6.0` override is gone, and no replacement is
 > needed.** The old chain was: moui 0.2.2 pins `Milky2018/svg@0.5.3`, which

@@ -43,10 +43,10 @@ runnable binaries are attached to the release.
 
 | Asset | Size | What it is |
 |---|---:|---|
-| [`moonbit-labeler-0.2.18-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.18/moonbit-labeler-0.2.18-bundle.exe) | 247 MiB | One file — a self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle. Run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
-| [`moonbit-labeler-0.2.18.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.18/moonbit-labeler-0.2.18.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
+| [`moonbit-labeler-0.2.19-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.19/moonbit-labeler-0.2.19-bundle.exe) | 247 MiB | One file — a self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle. Run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
+| [`moonbit-labeler-0.2.19.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.19/moonbit-labeler-0.2.19.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
 
-Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.18>
+Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.19>
 
 Both are **Windows x86-64** and self-contained: unzip (or just run the
 bundle) on any Windows 10+ machine and double-click `moonbit-labeler.exe`.
@@ -59,7 +59,7 @@ published module instead — see [Use the backend as a library](#use-the-backend
 ```powershell
 # proton_cli is a mooncakes binary package, not part of the moon installer.
 # Pin it to the version in moon.mod (Proton modules are lockstep-versioned).
-moon install moonbit-community/proton_cli@0.9.0
+moon install moonbit-community/proton_cli@0.10.1
 
 # One-time CEF runtime download (~850 MB) into ~/.proton/store/
 proton_cli setup
@@ -78,12 +78,23 @@ proton_cli package --format app
 # Output: target\proton-dist\moonbit-labeler\moonbit-labeler.exe
 
 # Ship it: zip the staged directory (see "Build & run" for why not `tar -a`)
-python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.18.zip
+python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.19.zip
 ```
 
 `moon update` refreshes the local registry index. It does **not** change the
 versions pinned in `moon.mod` — to move a dependency, use
 `moon add --upgrade <pkg>@<version>` and check `git diff -- moon.mod`.
+
+**The toolchain is pinned, and it is not the newest one.** `proton_cli`
+0.10.1 — the version that matches the Proton 0.10.1 pins in `moon.mod` —
+does not build under MoonBit 1.0.0-rc1: the 1.0 stdlib no longer exports
+`CancellationHandler` from `moonbitlang/core/async/process`, so the CLI
+fails with `Error [4021] Value CancellationHandler not found in package
+'process'`. The CLI's own API moved to `@process.graceful_cancel` /
+`@process.hard_cancel` in that release. Use MoonBit **0.10.22** (or any
+0.10.x) for the `moon install` step; the source tree itself compiles under
+both 0.10.22 and 1.0.0-rc1, so the rest of the workflow is not affected.
+CI pins `MOONBIT_INSTALL_VERSION` for the same reason.
 
 `proton_cli package` uses the `formats` list in `proton.project.json`
 (`app` + `zip`), so by default it stages the application **and** writes a
@@ -142,9 +153,9 @@ bundled script instead — see [Build & run](#build--run).
 
 | Layer | Choice | Why |
 |---|---|---|
-| Backend | MoonBit 0.1.20261104 + `moonbitlang/core/async` runtime | Native AOT compile, no GC pauses in the hot path |
-| UI shell | Proton 0.9.0 + CEF 150.0.19 | Self-contained portable exe, no Electron |
-| Image codec | shared [`riantr/moonbit_image@0.3.9`](https://mooncakes.io/riantr/moonbit_image) (MIT) | Moved out of the vendored tree into a shared mooncake; includes the JPEG IDCT fix |
+| Backend | MoonBit 0.10.22 / 1.0.0-rc1 + `moonbitlang/core/async` runtime | Native AOT compile, no GC pauses in the hot path |
+| UI shell | Proton 0.10.1 + CEF 150.0.19 | Self-contained portable exe, no Electron |
+| Image codec | shared [`riantr/moonbit_image@0.3.14`](https://mooncakes.io/riantr/moonbit_image) (MIT) | Moved out of the vendored tree into a shared mooncake; includes the JPEG IDCT fix |
 | Frontend | Vanilla JS + Vite | No framework lock-in, fast cold reload |
 | IPC | MoonBit `@proton_contract.Command` + `@proton_extension.typed` | Type-safe Request/Reply structs, bound via `CommandRegistrar` |
 
@@ -156,12 +167,15 @@ bundled script instead — see [Build & run](#build--run).
 | `--stdio` JSON-RPC bridge | Windows x86-64 | The same executable with no CEF window — see [Headless stdio bridge](#headless-stdio-bridge). |
 | Backend library (`extensions/labeler`) | **Native, any OS** | The published module declares `supported_targets = "+native"`, so it is not published for the `wasm` target at all. CI proves the Linux native case by resolving the package from mooncakes.io and building a consumer against it; macOS is not exercised in CI. |
 
-The minimum toolchain is **MoonBit `moon 0.1.20261104`**, and that floor is
+The minimum toolchain is **MoonBit 0.1.20261104**, and that floor is
 forced by the dependencies rather than chosen: `try?` was removed from the
-language in that release, so the pinned `riantr/moonbit_image@0.3.9` (the
+language in that release, so the pinned `riantr/moonbit_image@0.3.14` (the
 release that replaced `try?` with an explicit `match`) does not compile on
-anything older. Newer toolchains are expected to work but are not what CI
-runs.
+anything older. The tree itself compiles under the two toolchains that
+matter today — **0.10.22** (what CI pins) and **1.0.0-rc1** — measured on
+both: `moon fmt --check` exit 0, `moon check --target native` exit 0,
+`moon test` 87/87. What 1.0 cannot do is *build the Proton CLI*: see
+[Quick Start](#quick-start) for the pin and why it exists.
 
 The Stack table is the target configuration. To install the matching runtime locally, run
 `proton_cli setup` and verify the result with `proton_cli doctor --verbose`, which prints
@@ -174,18 +188,18 @@ but don't match the documented target.
 ```
 .
 ├── app/
-│   ├── main.mbt                       # 0.9.0 entry: @proton.asset(...) then app.identifier(...) / app.capability(...) / app.run_or_abort()
+│   ├── main.mbt                       # 0.10.1 entry: @proton.asset(...) then app.identifier(...) / app.capability(...) / app.run_or_abort()
 │   └── stdio_main.mbt                 # the headless --stdio JSON-RPC bridge (same 27 ops, no CEF)
 ├── extensions/
 │   ├── labeler/                       # 27 IPC ops + the image/label/VOC/YOLO/COCO pipeline
 │   │   ├── labeler.mbt                # ~4,700 lines (Request/Reply structs + op_* handlers)
-│   │   ├── extension.mbt               # 0.9.0 extension registration (returns @proton_contract.Extension; 27 commands registered via @proton_extension.typed)
+│   │   ├── extension.mbt               # 0.10.1 extension registration (returns @proton_contract.Extension; 27 commands registered via @proton_extension.typed)
 │   │   ├── dispatch.mbt                # pure-MoonBit entry point: pub async fn dispatch_op(op : String, payload : Json) -> Json (used by the stdio bridge)
 │   │   ├── video_label.mbt             # the per-frame annotation model (frame_labels)
 │   │   ├── media_tool.mbt              # ffmpeg / ffprobe discovery for the video ops
 │   │   ├── class_revision.mbt          # the class rename (rewrite of the type field across label files)
 │   │   └── moon.pkg
-│   # Image codec lives in the shared riantr/moonbit_image@0.3.9 mooncake
+│   # Image codec lives in the shared riantr/moonbit_image@0.3.14 mooncake
 │   # (see moon.mod), not in this tree. Prior `extensions/image/` vendored
 │   # copy was removed in 20fbdf2.
 ├── examples/
@@ -216,8 +230,8 @@ but don't match the documented target.
 ├── data/                              # local sample dataset (Image@skin / Label@skin)
 ├── docs/logo.png                      # the logo, at README size
 ├── doc/VIDEO_LABELING.md
-├── proton.project.json                # 0.9.0 canonical app config (identifier, backend, frontend, package)
-├── moon.mod                           # deps: proton@0.9.0 + proton_contract@0.9.0 + moonbit_image@0.3.9 (async comes from the builtin moonbitlang/core)
+├── proton.project.json                # 0.10.1 canonical app config (identifier, backend, frontend, package)
+├── moon.mod                           # deps: proton@0.10.1 + proton_contract@0.10.1 + moonbit_image@0.3.14 (async comes from the builtin moonbitlang/core)
 └── README.mbt.md                      # the README published on the mooncakes.io docs page (hand-maintained)
 ```
 
@@ -294,7 +308,9 @@ incremental. If the Proton runtime is missing, run `proton_cli setup`.
 installer, so install it once with `moon install
 moonbit-community/proton_cli@<version>` — pinned to the version in
 `moon.mod`, because all published Proton modules use one lockstep
-version.
+version. That pin is also a **toolchain constraint**: the CLI is built from
+source by `moon install`, and the version that matches Proton 0.10.1 does
+not compile under MoonBit 1.0.0-rc1. Use MoonBit 0.10.22 for that step.
 
 The packaged binary is at
 `target/proton-dist/moonbit-labeler/moonbit-labeler.exe`. The staged
@@ -308,7 +324,7 @@ script:
 
 ```powershell
 proton_cli package --format app          # stage the app only
-python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.18.zip
+python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.19.zip
 ```
 
 `scripts/make_zip.py` is used rather than the obvious one-liners,
@@ -346,11 +362,11 @@ moon install riantr/LunaPack@0.1.20     # native build -> ~/.moon/bin/LunaPack.e
 proton_cli package --format app         # stage the app first
 LunaPack bundle `
   -i target/proton-dist/moonbit-labeler/moonbit-labeler.exe `
-  -o target/proton-dist/moonbit-labeler-0.2.18-bundle.exe `
+  -o target/proton-dist/moonbit-labeler-0.2.19-bundle.exe `
   --Files target/proton-dist/moonbit-labeler `
   --compression-method lz4 `
-  --name moonbit-labeler --version 0.2.18
-LunaPack verify target/proton-dist/moonbit-labeler-0.2.18-bundle.exe
+  --name moonbit-labeler --version 0.2.19
+LunaPack verify target/proton-dist/moonbit-labeler-0.2.19-bundle.exe
 ```
 
 Two things matter here. The `bundle` **subcommand** is used, never the
@@ -363,28 +379,29 @@ produces carries the payload but does not start on its own.
 Any bundle can be inspected without unpacking it:
 
 ```powershell
-LunaPack info target/proton-dist/moonbit-labeler-0.2.18-bundle.exe
+LunaPack info target/proton-dist/moonbit-labeler-0.2.19-bundle.exe
 ```
 
 ### What is inside the bundle
 
-244 entries, 438,884,020 bytes uncompressed; lz4 stores them in 247 MiB.
+244 entries, 438,934,721 bytes uncompressed; lz4 stores them in 247 MiB.
 Our own code is 0.8% of that.
 
-The sizes below are measured from the published 0.2.18 asset. Its three
-Windows binaries (`moonbit-labeler.exe`, `cef_process.exe` and
-`proton-package.json`) are rebuilt on the release runner, so they differ
-from a local build by a few kilobytes; every other file is byte-identical
-across machines.
+The sizes below are measured from a **local Proton 0.10.1 staging** (moon
+0.10.22, `proton_cli package --release --format app`). The published asset
+is rebuilt on the release runner, so its three Windows binaries
+(`moonbit-labeler.exe`, `cef_process.exe` and `proton-package.json`) differ
+by a few kilobytes — and the manifest additionally embeds the runner's own
+output path. Every other file is byte-identical across machines.
 
-**Root (19 entries, 358,956,343 B)** — the application and the CEF runtime:
+**Root (19 entries, 359,007,044 B)** — the application and the CEF runtime:
 
 | File | Size | What it is |
 |---|---:|---|
-| `moonbit-labeler.exe` | 3,508,224 | the application itself |
-| `proton-package.json` | 551 | Proton's package manifest (the app reads its resource dir from it) |
+| `moonbit-labeler.exe` | 3,547,136 | the application itself |
+| `proton-package.json` | 564 | Proton's package manifest (the app reads its resource dir from it) |
 | `proton-update-version` | 7 | Proton's update-check stamp |
-| `cef_process.exe` | 634,880 | CEF's renderer subprocess |
+| `cef_process.exe` | 646,656 | CEF's renderer subprocess |
 | `libcef.dll` | 275,751,424 | the CEF/Chromium runtime — 62.8% of the whole payload |
 | `chrome_elf.dll` | 2,785,280 | Chromium's own ELF shim |
 | `d3dcompiler_47.dll` | 4,741,488 | DirectX shader compiler |
@@ -421,7 +438,7 @@ makes the app fail to start, with a control run (both sets present)
 passing in between, so Proton needs the exe directory and the resource
 directory populated separately. The locale packs, on the other hand, are
 trimmable: keeping only `en-US`, `zh-CN` and `zh-TW` — 12 of the 220
-files — drops 46.8 MiB from the payload (389,778,264 B for 36 files) and
+files — drops 46.8 MiB from the payload (389,828,965 B for 36 files) and
 the app still renders pixel-identically, because CEF falls back to
 `en-US.pak` for any locale that is not shipped. That trim is not applied
 yet; it would take the release zip from 187 MiB to about 176 MiB, since
@@ -465,7 +482,7 @@ in `extensions/labeler/extension.mbt` and bound to `op_*` handlers in
 |---|---|---|
 | `list_images` | frontend → backend | List image files in a folder |
 | `read_image` / `read_thumb` | frontend → backend | Read image bytes (base64), with optional resize for thumbs |
-| `decode_image` / `resize_image` | frontend → backend | Backend-side image decode / resize (shared `riantr/moonbit_image@0.3.9`) |
+| `decode_image` / `resize_image` | frontend → backend | Backend-side image decode / resize (shared `riantr/moonbit_image@0.3.14`) |
 | `read_text` / `write_text` | frontend → backend | Read / write a UTF-8 text file |
 | `read_label` / `write_label` | frontend → backend | Read / write the on-disk label JSON for a given image path |
 | `scan_classes` / `save_classes` / `load_classes` / `load_classes_from_file` | frontend → backend | Manage the curated class list (TXT or JSON, by file path or by Image/Label dir scan) |
@@ -533,14 +550,14 @@ The backend is published to mooncakes.io, so another MoonBit project can
 depend on it without the CEF runtime and without this source tree:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.18
+moon add riantr/moonbit_labeler@0.2.19
 ```
 
 which pins the dependency in `moon.mod`:
 
 ```
 import {
-  "riantr/moonbit_labeler@0.2.18",
+  "riantr/moonbit_labeler@0.2.19",
 }
 ```
 
@@ -641,7 +658,7 @@ checks, builds and runs them:
 
 ```sh
 examples/consumer/run.sh          # the version in moon.mod, or the latest published one
-examples/consumer/run.sh 0.2.18   # a specific version
+examples/consumer/run.sh 0.2.19   # a specific version
 ```
 
 The `consumer (published package, ubuntu, native)` CI job runs exactly
@@ -663,7 +680,7 @@ and `pub fn parse_label_text(text : String, fallback_img_name : String)
 
 ## Vendored dependencies
 
-- **`riantr/moonbit_image@0.3.9`** — shared mooncake, MIT,
+- **`riantr/moonbit_image@0.3.14`** — shared mooncake, MIT,
   original copyright 2025 lws. Pulled in via `moon.mod` (see the
   `import` block). Used for the backend decode + resize + BMP encode
   paths. A prior vendored copy under `extensions/image/` was removed
