@@ -258,6 +258,22 @@ the pin stays and the upgrade is blocked on upstream — a local patch to
 `proton_cli` is *not* an option, because the CLI is installed from the
 registry and the lockstep pin has to match what `moon.mod` declares.
 
+**`LunaPack` has the same trap, in the opposite direction.** The release
+pipeline also builds the single-file bundle with a pinned `riantr/LunaPack`,
+and `moon install` builds that from source too. The old pin (0.1.20) calls
+`file.read_exactly_at(...)`, and that method is gone from
+`moonbitlang/core/async/fs` in **every** toolchain from 0.10.20 onwards —
+so 0.1.20 cannot be built by 0.10.22, by 1.0, or by anything else that is
+still downloadable. It built under the old `core-latest`, which the server
+no longer serves under any versioned name. The pin is now **0.1.31**, the
+newest release that builds on the pinned toolchain (verified: 244 files
+bundled, `LunaPack verify` OK).
+
+The general rule: **every `moon install`ed binary package in a workflow is
+a toolchain constraint, not just a version pin.** When the toolchain moves,
+each of them has to be re-checked against the new stdlib — `proton_cli`,
+`LunaPack`, and anything added later.
+
 ## Dependency / toolchain notes (2026-11-12)
 
 The `moonbitlang/async` → `moonbitlang/core/async` swap, the Proton

@@ -358,7 +358,7 @@ unpacks itself into a `.lunapack/` cache directory next to the executable
 on first start.
 
 ```powershell
-moon install riantr/LunaPack@0.1.20     # native build -> ~/.moon/bin/LunaPack.exe
+moon install riantr/LunaPack@0.1.31     # native build -> ~/.moon/bin/LunaPack.exe
 proton_cli package --format app         # stage the app first
 LunaPack bundle `
   -i target/proton-dist/moonbit-labeler/moonbit-labeler.exe `
