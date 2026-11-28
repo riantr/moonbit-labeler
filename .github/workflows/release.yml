@@ -39,6 +39,24 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # The MoonBit toolchain is PINNED, not floating. See the long note in
+  # ci.yml — the short version:
+  #
+  # "latest" is MoonBit 1.0.0-rc1, and proton_cli 0.10.1 does not build
+  # against the 1.0 stdlib (`CancellationHandler` is no longer exported from
+  # `moonbitlang/core/async/process`; the API moved to @process.graceful_cancel
+  # / @process.hard_cancel). proton_cli 0.9.0 fails on 1.0 too, with a
+  # different pair of errors.
+  #
+  # 0.10.22+124d61d05 is the newest toolchain that builds proton_cli 0.10.1,
+  # and this source tree compiles under it (measured: `moon fmt --check` 0,
+  # `moon check` 0, `moon test` 87/87) as well as under 1.0.0-rc1.
+  #
+  # A release pipeline that floats is one you cannot reproduce: the bytes
+  # we publish would depend on which toolchain happened to be current on
+  # the day of the run.
+  MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
+
   # The packer that turns the staged Proton application into a single-file,
   # self-extracting executable.
   #
@@ -90,8 +108,11 @@ jobs:
       # pinned to the one in moon.mod: all published Proton modules share one
       # lockstep version, so an unpinned install would drift out of
       # lockstep with the framework the app is built against.
+      #
+      # 0.10.1 matches the proton/proton_contract 0.10.1 pins in moon.mod,
+      # and it only builds under the pinned toolchain above.
       - name: Install proton_cli
-        run: moon install moonbit-community/proton_cli@0.9.0
+        run: moon install moonbit-community/proton_cli@0.10.1
 
       # Populates the CEF runtime store that proton/build.mjs points the
       # linker at, and installs the `cef_process.exe` subprocess binary.

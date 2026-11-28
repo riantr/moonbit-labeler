@@ -11,6 +11,35 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The MoonBit toolchain is PINNED, not floating.
+  #
+  # Both install scripts (install/unix.sh, install/powershell.ps1) default to
+  # "latest", and "latest" is now MoonBit 1.0.0-rc1. That stdlib does not
+  # build proton_cli 0.10.1:
+  #
+  #     Error [4021] Value CancellationHandler not found in package `process`
+  #       proton_cli sources, lines 535 and 546
+  #       (@process.CancellationHandler(async fn(pid) { ... }))
+  #
+  # In 1.0 the type is declared `struct CancellationHandler(...)` — no longer
+  # exported — and the API moved to @process.graceful_cancel /
+  # @process.hard_cancel. proton_cli 0.9.0 fails on 1.0 as well, with a
+  # different pair of errors: proton_cefsetup's `read_into` and
+  # proton_package's `read_exactly_at`, both gone from the 1.0 stdlib.
+  #
+  # 0.10.22+124d61d05 is the newest toolchain that CAN build
+  # proton_cli 0.10.1: there `CancellationHandler` is still `pub(all)` and the
+  # fs API is the pre-1.0 one. (Verified: `moon install
+  # moonbit-community/proton_cli@0.10.1` exits 0 under it, and the packaged
+  # app boots and passes the stdio black-box suites.)
+  #
+  # This source tree compiles under BOTH toolchains — measured on
+  # 1.0.0-rc1 and on 0.10.22+124d61d05: `moon fmt --check` exit 0,
+  # `moon check --target native` exit 0, `moon test` 87/87 — so the pin
+  # costs nothing except reproducibility.
+  MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
+
 jobs:
   # Format + typo gate. Runs on a single OS — neither moon fmt nor
   # typos has OS-specific output, so a single matrix entry is enough.
@@ -293,8 +322,12 @@ jobs:
       # float to whatever is newest and silently drift out of lockstep
       # the next time proton itself is bumped. Keeping the pin here
       # means the two have to be updated together, visibly.
+      #
+      # 0.10.1 is the newest published proton_cli and it matches the
+      # proton/proton_contract 0.10.1 pins in moon.mod. It only builds
+      # under the pinned toolchain above — see MOONBIT_INSTALL_VERSION.
       - name: Install proton_cli
-        run: moon install moonbit-community/proton_cli@0.9.0
+        run: moon install moonbit-community/proton_cli@0.10.1
 
       # Populates the CEF runtime store that proton/build.mjs points the
       # linker at: ~/.proton/store/win32-x64/cef-<sha>-layout-<n>/sdk,

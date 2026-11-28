@@ -42,6 +42,15 @@ jobs:
       group: mooncakes-publish
       cancel-in-progress: false
 
+    env:
+      # The MoonBit toolchain is PINNED, not floating. See the long note
+      # in ci.yml — the short version: "latest" is MoonBit 1.0.0-rc1, and
+      # this module's Proton 0.10.1 dependency chain plus proton_cli 0.10.1
+      # are pinned to the 0.10.22 toolchain that can build them. The
+      # published artifact must not depend on which toolchain happened to
+      # be current on the day of the publish.
+      MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
+
     steps:
       - uses: actions/checkout@v4
 
