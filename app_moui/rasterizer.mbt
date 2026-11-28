@@ -474,7 +474,6 @@ fn paint_image(
           src_y = src_h - 1
         }
         let src_row_off : Int32 = src_y * src_stride
-        let dst_row_off : Int32 = dst_y * buf.width * 4
         for dx = 0; dx < dst_w; dx = dx + 1 {
           let dst_x : Int32 = x0 + dx
           let off_x : Double = x0.to_double() + dx.to_double() - frame_x
@@ -486,7 +485,6 @@ fn paint_image(
             src_x = src_w - 1
           }
           let s_off : Int32 = src_row_off + src_x * 4
-          let d_off : Int32 = dst_row_off + dst_x * 4
           // Read source RGBA (premultiplied? no — to_rgba8 gives
           // straight alpha).
           let r : Int32 = img.data[s_off].to_int()
