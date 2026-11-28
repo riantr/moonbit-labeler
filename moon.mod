@@ -1,6 +1,6 @@
 name = "riantr/moonbit_labeler"
 
-version = "0.2.18"
+version = "0.2.19"
 
 import {
   "moonbit-community/proton@0.10.1",
