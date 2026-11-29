@@ -176,15 +176,16 @@ export function createVideoController(deps) {
     // Every frame selection gets its own number: a selection that is
     // still loading must not overwrite a newer one.
     _frameToken = _frameToken + 1;
+    // Remember the target BEFORE the first await, so a step that arrives
+    // while this frame is still loading continues from here.
+    _targetFrame = Math.max(0, Math.floor(frame));
     const meta = st.videoMeta || (await getVideoMeta(st.currentVideo.path));
     // A video switch clears the meta, so a frame selection that raced
     // the switch has to publish the one it fetched — the frame readout
     // reads it from the state.
     if (!st.videoMeta) setState({ videoMeta: meta });
     const max = (meta.frameCount || 0) > 0 ? meta.frameCount - 1 : 0;
-    const clamped = Math.max(0, Math.min(max, Math.floor(frame)));
-    // Remember the target BEFORE the first await, so a step that arrives
-    // while this frame is still loading continues from here.
+    const clamped = Math.max(0, Math.min(max, _targetFrame));
     _targetFrame = clamped;
     // The view is preserved only while we stay inside the video whose
     // frames it was fitted for.
