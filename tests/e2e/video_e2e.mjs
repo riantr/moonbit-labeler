@@ -1,0 +1,574 @@
+// End-to-end check of the Proton/CEF video labeling path.
+//
+// It drives the **packaged** app over CDP, with a real video file and
+// the real ffmpeg, and asserts on what ends up on disk:
+//
+//   1. load a folder that holds a video          (debug hook -> list_images
+//                                                 + list_videos + scan_classes)
+//   2. click the video in the sidebar            (the real click handler)
+//   3. the frame is extracted by ffmpeg and shown (read_video_info +
+//                                                 read_video_frame -> data: URL)
+//   4. the annotation canvas is sized for the frame (the overlay and the
+//      <img> share one rect, so a click maps onto the frame's pixels)
+//   5. step to frame 5, draw a rectangle with real mouse events
+//   6. step to frame 9 -> the rectangle must be GONE (frame isolation)
+//   7. step back to frame 5 and copy its set to frame 6
+//   8. save (Ctrl+S) and check the label document on disk
+//
+// What it needs
+// -------------
+//   * the **packaged** app (target/proton-dist/moonbit-labeler) — the
+//     bare `moon build` output links against libcef even in --stdio mode,
+//     so it exits with STATUS_DLL_NOT_FOUND;
+//   * ffmpeg + ffprobe on PATH, or MOONBIT_LABELER_FFMPEG /
+//     MOONBIT_LABELER_FFPROBE pointing at them;
+//   * the app started with PROTON_REMOTE_DEBUGGING_PORT set.
+//
+//   $ proton_cli package --release --format app
+//   $ PROTON_REMOTE_DEBUGGING_PORT=59951 \
+//     MOONBIT_LABELER_FFMPEG=/usr/bin/ffmpeg \
+//     MOONBIT_LABELER_FFPROBE=/usr/bin/ffprobe \
+//     target/proton-dist/moonbit-labeler/moonbit-labeler.exe &
+//   $ node tests/e2e/video_e2e.mjs <datasetRoot> <port>
+//
+// The dataset root holds the usual sibling folders: the videos live in
+// `<datasetRoot>/Video@demo/`, and the app writes the labels next to
+// them in `<datasetRoot>/Label@demo/` (that mapping is the backend's
+// `video_path_to_label_path`).
+import { request as httpRequest } from "node:http";
+import { readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+
+const datasetRoot = path.resolve(process.argv[2]);
+const port = parseInt(process.argv[3] ?? "59951", 10);
+
+// The folder the app is pointed at, and the label document it writes.
+const videoDir = path.join(datasetRoot, "Video@demo");
+const videoPath = path.join(videoDir, "clip_001.mp4");
+const labelPath = path.join(datasetRoot, "Label@demo", "clip_001.json");
+
+// ---------------------------------------------------------------------------
+// The fixture: a real, decodable video. 30 frames of `testsrc` at
+// 320x240 / 10 fps — small, but real enough for ffprobe to report a
+// frame count and for ffmpeg to extract a different JPEG per frame.
+// ---------------------------------------------------------------------------
+const ffmpeg = process.env.MOONBIT_LABELER_FFMPEG || "ffmpeg";
+if (!existsSync(videoPath)) {
+  mkdirSync(videoDir, { recursive: true });
+  console.log("building the fixture video: " + videoPath);
+  execFileSync(
+    ffmpeg,
+    [
+      "-loglevel", "error",
+      "-f", "lavfi",
+      "-i", "testsrc=duration=3:size=320x240:rate=10",
+      "-pix_fmt", "yuv420p",
+      "-y", videoPath,
+    ],
+    { stdio: "inherit" }
+  );
+}
+
+// A stale label document would make the disk assertions pass without
+// the app having written anything, so start from a clean slate.
+if (existsSync(labelPath)) rmSync(labelPath, { force: true });
+
+const httpGetJson = (url) =>
+  new Promise((resolve, reject) => {
+    const req = httpRequest(url, (res) => {
+      let body = "";
+      res.on("data", (c) => (body += c));
+      res.on("end", () => {
+        try {
+          resolve(JSON.parse(body));
+        } catch (e) {
+          reject(new Error(body.slice(0, 300)));
+        }
+      });
+    });
+    req.on("error", reject);
+    req.end();
+  });
+
+const info = await httpGetJson(`http://127.0.0.1:${port}/json/version`);
+const ws = new globalThis.WebSocket(info.webSocketDebuggerUrl);
+let nextId = 1;
+const pending = new Map();
+await new Promise((res, rej) => {
+  ws.addEventListener("open", () => res());
+  ws.addEventListener("error", () => rej(new Error("ws error")));
+});
+ws.addEventListener("message", (ev) => {
+  const msg = JSON.parse(ev.data.toString());
+  if (msg.id != null && pending.has(msg.id)) {
+    const p = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) p.reject(new Error(JSON.stringify(msg.error)));
+    else p.resolve(msg.result ?? {});
+  }
+});
+const send = (method, params = {}, sessionId) => {
+  const id = nextId++;
+  ws.send(JSON.stringify(sessionId ? { id, sessionId, method, params } : { id, method, params }));
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+};
+
+const targets = await send("Target.getTargets");
+const page = targets.targetInfos.find((t) => t.type === "page");
+if (!page) {
+  console.error("no page target");
+  process.exit(3);
+}
+const att = await send("Target.attachToTarget", { targetId: page.targetId, flatten: true });
+const sid = att.sessionId;
+await send("Runtime.enable", {}, sid);
+await send("Log.enable", {}, sid);
+await send("Page.enable", {}, sid);
+
+// Collect everything the app logs, so a failure inside a rAF callback
+// (which the page swallows) still shows up here.
+const consoleLines = [];
+const noteConsole = (line) => {
+  consoleLines.push(line);
+  // Print as it happens: a stall in a later phase must not hide what the
+  // app said before it.
+  console.log("  [app] " + line);
+};
+ws.addEventListener("message", (ev) => {
+  const msg = JSON.parse(ev.data.toString());
+  if (msg.method === "Runtime.consoleAPICalled") {
+    const text = (msg.params.args || [])
+      .map((a) => (a.value !== undefined ? a.value : a.description ?? a.type))
+      .join(" ");
+    noteConsole("[" + msg.params.type + "] " + text);
+  }
+  if (msg.method === "Runtime.exceptionThrown") {
+    const d = msg.params.exceptionDetails || {};
+    noteConsole(
+      "[exception] " + (d.text || "") + " " + (d.exception?.description || "")
+    );
+  }
+  if (msg.method === "Log.entryAdded") {
+    const e = msg.params.entry || {};
+    noteConsole("[" + (e.level || "log") + "] " + (e.text || ""));
+  }
+});
+
+const evaluate = async (expression, timeoutMs = 60000) => {
+  const call = send(
+    "Runtime.evaluate",
+    { expression, returnByValue: true, awaitPromise: true },
+    sid
+  );
+  const guard = new Promise((_, rej) =>
+    setTimeout(() => rej(new Error("page evaluate timed out: " + expression.slice(0, 80))), timeoutMs)
+  );
+  const r = await Promise.race([call, guard]);
+  if (r.exceptionDetails) {
+    throw new Error(
+      "page exception: " +
+        r.exceptionDetails.text +
+        " " +
+        (r.exceptionDetails.exception?.description ?? "")
+    );
+  }
+  return r.result.value;
+};
+
+// Force the compositor to produce a frame: the only way to make the
+// suspended requestAnimationFrame run in a hidden page.
+let framesForced = 0;
+const forceFrame = async () => {
+  framesForced++;
+  await send(
+    "Page.captureScreenshot",
+    { format: "jpeg", quality: 1, clip: { x: 0, y: 0, width: 8, height: 8, scale: 1 } },
+    sid
+  );
+  // Give the rAF callbacks a moment to run.
+  await new Promise((r) => setTimeout(r, 120));
+};
+
+// ---------------------------------------------------------------------------
+// Phase 1 — in the page: load the folder, select the video, wait for the
+// first frame, and install the helpers the later phases use.
+// ---------------------------------------------------------------------------
+const setup = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const dbg = window.__labelerDebug;
+  if (!dbg) throw new Error("no __labelerDebug bundle");
+  const st = dbg.state;
+
+  const waitFor = async (pred, ms = 25000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if (pred()) return true;
+      await sleep(80);
+    }
+    return false;
+  };
+
+  const overlay = () => document.querySelector("canvas.annotation-overlay");
+  const rectOf = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  };
+
+  // Step to a frame, waiting for the extraction to land on screen.
+  const stepTo = async (target) => {
+    const log = [];
+    for (let guard = 0; guard < 60; guard++) {
+      if (st.currentFrame === target) break;
+      const dir = st.currentFrame < target ? 1 : -1;
+      const before = st.els.image.src;
+      document.getElementById(dir > 0 ? "frame-next" : "frame-prev").click();
+      const reached = await waitFor(() => st.currentFrame === target, 8000);
+      const changed = await waitFor(
+        () => st.els.image.src !== before && st.els.image.complete,
+        8000,
+      );
+      log.push({
+        guard,
+        dir,
+        reached,
+        changed,
+        frame: st.currentFrame,
+        srcLen: String(st.els.image.src || "").length,
+        complete: st.els.image.complete,
+        natW: st.els.image.naturalWidth,
+      });
+      // Neither the frame counter nor the picture moved: stop instead of
+      // spinning for minutes.
+      if (!reached && !changed) break;
+    }
+    return { frame: st.currentFrame, log };
+  };
+
+  // The drawing tools live in the toolbar; pick one the way a user does.
+  const setMode = (mode) => {
+    const btn = document.querySelector('.mode-btn[data-mode="' + mode + '"]');
+    if (!btn) throw new Error("no mode button for " + mode);
+    btn.click();
+    return st.mode;
+  };
+
+  // A real mouse gesture on the overlay canvas.
+  const drag = (from, to) => {
+    const el = overlay();
+    const fire = (type, x, y, extra) =>
+      el.dispatchEvent(new MouseEvent(type, Object.assign({
+        bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0,
+      }, extra || {})));
+    fire("mousedown", from.x, from.y);
+    fire("mousemove", (from.x + to.x) / 2, (from.y + to.y) / 2);
+    fire("mousemove", to.x, to.y);
+    fire("mouseup", to.x, to.y);
+  };
+
+  const zoomIn = (x, y) => {
+    const el = overlay();
+    el.dispatchEvent(new WheelEvent("wheel", {
+      bubbles: true, cancelable: true, clientX: x, clientY: y,
+      ctrlKey: true, deltaY: -400,
+    }));
+  };
+
+  window.__e2e = { sleep, waitFor, stepTo, setMode, drag, zoomIn, overlay, rectOf, dbg, st };
+
+  await dbg.loadFolder(${JSON.stringify(videoDir)});
+  await sleep(400);
+
+  const item = document.querySelector("#file-list li.video-item");
+  if (!item) throw new Error("no video item in the sidebar");
+  item.click();
+  await waitFor(() => st.els.image.complete && st.els.image.naturalWidth > 0);
+  await sleep(200);
+
+  return JSON.stringify({
+    images: st.images.length,
+    videos: st.videos.length,
+    mediaKind: st.mediaKind,
+    currentFrame: st.currentFrame,
+    frameCount: st.videoMeta && st.videoMeta.frameCount,
+    fps: st.videoMeta && st.videoMeta.fps,
+    metaOk: st.videoMeta && st.videoMeta.ok,
+    imgIsJpeg: String(st.els.image.src || "").startsWith("data:image/jpeg;base64,"),
+    imgBytes: String(st.els.image.src || "").length,
+    timelineVisible: !document.getElementById("timeline").classList.contains("hidden"),
+    frameNo: document.getElementById("frame-no").textContent,
+    frameTotal: document.getElementById("frame-total").textContent,
+    coverage: document.getElementById("frame-coverage").textContent,
+  });
+})()`;
+
+const setupReport = JSON.parse(await evaluate(setup));
+console.log("=== setup ===");
+console.log(JSON.stringify(setupReport, null, 2));
+await forceFrame();
+
+// ---------------------------------------------------------------------------
+// Phase 2 — in the page: the geometry after the layout has run.
+// ---------------------------------------------------------------------------
+const geometry = `(() => {
+  const { dbg, st, overlay, rectOf } = window.__e2e;
+  const img = document.getElementById("image");
+  const el = overlay();
+  const r = el ? el.getBoundingClientRect() : null;
+  return JSON.stringify({
+    canvasNatural: dbg.canvas && dbg.canvas.natural,
+    canvasView: dbg.canvas && dbg.canvas.view,
+    imgNaturalState: st.imgNatural,
+    imgDisplay: st.imgDisplay,
+    overlayRect: el ? rectOf(el) : null,
+    imgRect: img ? rectOf(img) : null,
+    aspectRatio: document.getElementById("image-frame")
+      ? document.getElementById("image-frame").style.aspectRatio : null,
+    overlayWidthStyle: el ? el.style.width : null,
+  });
+})()`;
+
+const geoReport = JSON.parse(await evaluate(geometry));
+console.log("=== geometry ===");
+console.log(JSON.stringify(geoReport, null, 2));
+
+// ---------------------------------------------------------------------------
+// Phase 3 — step to frame 5, zoom in, draw a rectangle.
+// ---------------------------------------------------------------------------
+const step5 = JSON.parse(await evaluate(`(async () => {
+  const { stepTo } = window.__e2e;
+  const r = await stepTo(5);
+  return JSON.stringify(r);
+})()`));
+console.log("=== stepTo(5) ===");
+console.log(JSON.stringify(step5, null, 2));
+await forceFrame();
+
+const zoom = JSON.parse(await evaluate(`(() => {
+  const { dbg, st, overlay, rectOf, zoomIn } = window.__e2e;
+  const el = overlay();
+  const r = rectOf(el);
+  const before = dbg.canvas.view.zoom;
+  // A real ctrl+wheel zoom at the middle of the frame.
+  zoomIn(r.x + r.w / 2, r.y + r.h / 2);
+  return JSON.stringify({
+    frame: st.currentFrame,
+    zoomBefore: before,
+    zoomAfter: dbg.canvas.view.zoom,
+    userAdjustedView: st.userAdjustedView,
+    overlayRect: r,
+  });
+})()`));
+
+await evaluate(`(() => {
+  const { drag, overlay, rectOf, setMode, st } = window.__e2e;
+  const mode = setMode("rect");
+  const r = rectOf(overlay());
+  // Draw inside the frame: the overlay is co-located with the <img>, so
+  // these are the frame's own pixels.
+  drag(
+    { x: r.x + r.w * 0.25, y: r.y + r.h * 0.25 },
+    { x: r.x + r.w * 0.60, y: r.y + r.h * 0.60 },
+  );
+  return JSON.stringify({ mode });
+})()`);
+await forceFrame();
+
+const drawn = JSON.parse(await evaluate(`(() => {
+  const { st, dbg } = window.__e2e;
+  return JSON.stringify({
+    frame: st.currentFrame,
+    annotations: (st.label && st.label.infos ? st.label.infos : []).length,
+    first: (st.label && st.label.infos && st.label.infos[0]) || null,
+    draftPoints: st.draftPoints ? st.draftPoints.length : -1,
+    dirty: st.dirty,
+    zoom: dbg.canvas.view.zoom,
+  });
+})()`));
+
+// ---------------------------------------------------------------------------
+// Phase 4 — step to frame 9: the rectangle must be gone, the zoom must stay.
+// ---------------------------------------------------------------------------
+const step9 = JSON.parse(await evaluate(`(async () => {
+  const { stepTo } = window.__e2e;
+  const r = await stepTo(9);
+  return JSON.stringify(r);
+})()`));
+console.log("=== stepTo(9) ===");
+console.log(JSON.stringify(step9, null, 2));
+await forceFrame();
+
+const frame9 = JSON.parse(await evaluate(`(() => {
+  const { st, dbg } = window.__e2e;
+  return JSON.stringify({
+    frame: st.currentFrame,
+    annotations: (st.label && st.label.infos ? st.label.infos : []).length,
+    zoom: dbg.canvas.view.zoom,
+    coverage: document.getElementById("frame-coverage").textContent,
+    frameNo: document.getElementById("frame-no").textContent,
+  });
+})()`));
+
+// ---------------------------------------------------------------------------
+// Phase 5 — go back to frame 5, copy it to frame 6, then save.
+// ---------------------------------------------------------------------------
+const step5b = JSON.parse(await evaluate(`(async () => {
+  const { stepTo } = window.__e2e;
+  const r = await stepTo(5);
+  return JSON.stringify(r);
+})()`));
+console.log("=== stepTo(5) again ===");
+console.log(JSON.stringify(step5b, null, 2));
+await forceFrame();
+
+const beforeCopy = JSON.parse(await evaluate(`(() => {
+  const { st } = window.__e2e;
+  return JSON.stringify({
+    frame: st.currentFrame,
+    annotations: (st.label && st.label.infos ? st.label.infos : []).length,
+    id: (st.label && st.label.infos && st.label.infos[0] && st.label.infos[0].id) || null,
+  });
+})()`));
+
+await evaluate(`(async () => {
+  document.getElementById("frame-copy-next").click();
+  await window.__e2e.sleep(1200);
+  return "1";
+})()`);
+await forceFrame();
+
+const afterCopy = JSON.parse(await evaluate(`(() => {
+  const { st } = window.__e2e;
+  return JSON.stringify({
+    frame: st.currentFrame,
+    annotations: (st.label && st.label.infos ? st.label.infos : []).length,
+    id: (st.label && st.label.infos && st.label.infos[0] && st.label.infos[0].id) || null,
+    coverage: document.getElementById("frame-coverage").textContent,
+    annotatedFrames: st.annotatedFrames,
+  });
+})()`));
+
+await evaluate(`(async () => {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }));
+  await window.__e2e.sleep(1500);
+  return "1";
+})()`);
+await forceFrame();
+
+const saved = JSON.parse(await evaluate(`(() => {
+  const { st } = window.__e2e;
+  return JSON.stringify({
+    dirty: st.dirty,
+    annotatedFrames: st.annotatedFrames,
+    coverage: document.getElementById("frame-coverage").textContent,
+  });
+})()`));
+
+const report = {
+  setup: setupReport,
+  geometry: geoReport,
+  zoom: zoom,
+  drawn,
+  frame9,
+  beforeCopy,
+  afterCopy,
+  saved,
+  framesForced,
+};
+console.log(JSON.stringify(report, null, 2));
+
+console.log("\n=== app console ===");
+for (const l of consoleLines) console.log(l);
+
+// ---------------------------------------------------------------------------
+// The disk check.
+// ---------------------------------------------------------------------------
+console.log("\n=== label document on disk ===");
+if (!existsSync(labelPath)) {
+  console.log("MISSING: " + labelPath);
+  process.exit(4);
+}
+const doc = JSON.parse(readFileSync(labelPath, "utf8"));
+console.log("img_name: " + doc.img_name);
+console.log("top-level infos: " + (doc.infos || []).length);
+console.log("frame_labels: " + (doc.frame_labels || []).length);
+for (const s of doc.frame_labels || []) {
+  console.log(
+    "  frames=" + JSON.stringify(s.frames) +
+    " infos=" + (s.infos || []).length +
+    " ids=" + JSON.stringify((s.infos || []).map((i) => i.id))
+  );
+}
+
+const problems = [];
+if (setupReport.videos !== 1) problems.push("the folder scan did not find exactly one video");
+if (!setupReport.imgIsJpeg) problems.push("frame 0 was not extracted as a JPEG");
+if (setupReport.frameCount !== 30) problems.push("ffprobe did not report 30 frames");
+if (setupReport.frameTotal !== "30") problems.push("the frame counter shows " + setupReport.frameTotal + " instead of 30");
+if (setupReport.mediaKind !== "video") problems.push("the app did not switch to video mode");
+
+// The canvas must be sized for the frame, and the overlay must sit on
+// top of the <img> pixel for pixel: the mouse math reads the overlay's
+// rect, so a drifting overlay would put the annotation in the wrong
+// place.
+if (!geoReport.canvasNatural || geoReport.canvasNatural.w !== 320) {
+  problems.push("the canvas was not sized for the frame: " + JSON.stringify(geoReport.canvasNatural));
+}
+if (!geoReport.overlayRect || !geoReport.imgRect) {
+  problems.push("the overlay or the <img> has no rect");
+} else {
+  if (geoReport.overlayRect.x !== geoReport.imgRect.x ||
+      geoReport.overlayRect.y !== geoReport.imgRect.y ||
+      geoReport.overlayRect.w !== geoReport.imgRect.w ||
+      geoReport.overlayRect.h !== geoReport.imgRect.h) {
+    problems.push("the overlay and the <img> are not co-located: " +
+      JSON.stringify(geoReport.overlayRect) + " vs " + JSON.stringify(geoReport.imgRect));
+  }
+  const fitZoom = geoReport.canvasView ? geoReport.canvasView.zoom : 0;
+  const expected = Math.round(320 * fitZoom);
+  if (Math.abs(geoReport.imgRect.w - expected) > 2) {
+    problems.push("the <img> is " + geoReport.imgRect.w + " wide, expected " + expected +
+      " (the frame at zoom " + fitZoom + ")");
+  }
+}
+if (!geoReport.canvasView || !(geoReport.canvasView.zoom > 0)) {
+  problems.push("the view was never fitted");
+}
+
+if (drawn.annotations !== 1) problems.push("the rectangle was not added to frame 5");
+if (!drawn.first || drawn.first.shape !== "rect") problems.push("the annotation is not a rectangle");
+if (!drawn.dirty) problems.push("the document was not marked dirty");
+if (!(zoom.zoomAfter > zoom.zoomBefore)) {
+  problems.push("the ctrl+wheel zoom did nothing: " + zoom.zoomBefore + " -> " + zoom.zoomAfter);
+}
+
+if (frame9.frame !== 9) problems.push("the timeline did not reach frame 9");
+if (frame9.annotations !== 0) problems.push("frame 9 still shows frame 5's rectangle");
+if (Math.abs(frame9.zoom - zoom.zoomAfter) > 0.001) {
+  problems.push("the frame step reset the zoom: " + zoom.zoomAfter + " -> " + frame9.zoom);
+}
+
+if (beforeCopy.annotations !== 1) problems.push("frame 5 lost its rectangle");
+if (afterCopy.frame !== 6) problems.push("copy-to-next did not move to frame 6");
+if (afterCopy.annotations !== 1) problems.push("the copy did not land on frame 6");
+if (afterCopy.id !== beforeCopy.id) problems.push("the copy changed the object id");
+
+const sets = doc.frame_labels || [];
+if (sets.length !== 2) problems.push("expected two frame sets on disk, got " + sets.length);
+const set5 = sets.find((s) => s.frames.includes(5));
+const set6 = sets.find((s) => s.frames.includes(6));
+if (!set5) problems.push("frame 5 is not on disk");
+if (!set6) problems.push("frame 6 is not on disk");
+if (set5 && (set5.infos || []).length !== 1) problems.push("frame 5 does not carry the rectangle");
+if (set6 && (set6.infos || []).length !== 1) problems.push("frame 6 does not carry the copy");
+if (set5 && set6 && set5.infos[0].id !== set6.infos[0].id) problems.push("the copy changed the id on disk");
+if (saved.dirty) problems.push("the document is still dirty after Ctrl+S");
+
+if (problems.length) {
+  console.log("\nPROBLEMS:");
+  for (const p of problems) console.log("  - " + p);
+  process.exit(1);
+}
+console.log("\nPASS: the Proton app labelled a real video frame, the next frame stayed empty, the zoom survived the frame step and the copy landed on disk.");
+ws.close();
+process.exit(0);
