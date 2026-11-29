@@ -429,6 +429,18 @@ learn.
 ## Testing
 
 - MoonBit package tests: `moon test` (covers `extensions/labeler/labeler_test.mbt`).
+- **typos: the CI's version is newer than the local one.** The `lint` job does
+  `cargo install typos-cli --locked`, which resolves to the newest published
+  release (1.52.2 at the time of writing); the machine here had 1.50.3, which
+  does not know every correction the newer one knows — so a local
+  `typos --config _typos.toml` can be **green while the CI lint job is red**.
+  Fetch the CI's version into the scratch dir and use that one:
+  `node _build/fetch-typos.mjs` (downloads via `gh release download`,
+  extracts, runs it). Measured on 2026-11-29: the local run passed a new
+  AGENTS.md sentence while CI flagged `artefact` → `artifact`; the fix was to
+  whitelist the singular next to the plural in `_typos.toml`.
+  Note that typos **skips hidden paths** by default, so `.github/` is not
+  scanned — a finding there will only ever come from CI.
 - Repo-root black-box drivers (`component_blackbox_test.mbt`, `gherkin_blackbox_test.mbt`) and
   the Gherkin feature `image_codecs.feature` exercise the full labeler + image pipelines.
 - **Stdio-bridge black-box (Node):** `tests/stdio/*.test.mjs` drive the real

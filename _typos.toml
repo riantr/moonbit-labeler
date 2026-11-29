@@ -96,6 +96,7 @@ semver = "semver"
 # (590), `serialize` -> `serialise` (101). `labeler` is the product
 # name and `Color` is a real type with `.r`/`.g`/`.b` fields, so
 # en-gb would demand renaming the product and the API.
+artefact = "artefact"
 artefacts = "artefacts"
 behaviour = "behaviour"
 behaviours = "behaviours"
