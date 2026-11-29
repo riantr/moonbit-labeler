@@ -56,7 +56,28 @@ export function createVideoController(deps) {
   } = deps;
 
   let _frameLoadToken = 0;
-  let _videoMetaCache = new Map(); // path -> { width, height, fps, frameCount, durationMs }
+  // path -> Promise<meta>. The *promise* is cached, not the resolved
+  // value, so two callers that ask for the same video while the first
+  // ffprobe run is still in flight share one run instead of starting a
+  // second one.
+  let _videoMetaCache = new Map();
+  // The frame a load is heading to. `state.currentFrame` only catches up
+  // once the frame is on screen, so a click that arrives while the
+  // current frame is still being extracted has to step from THIS, not
+  // from the frame that is still displayed -- otherwise two quick clicks
+  // compute the same target and one of them is silently lost.
+  let _targetFrame = null;
+  // The video whose zoom / pan the canvas is currently showing. The
+  // view belongs to the video, not to the frame: stepping to the next
+  // frame must NOT reset it, because stepping through frames is how one
+  // draws the same object in several frames, and a reset view would
+  // throw away the zoom the user just made. Selecting a *different*
+  // video starts from a fresh, fitted view.
+  let _viewVideoPath = null;
+  // Bumped by every frame selection. A video selection that is still
+  // loading must not drag the user back to frame 0 when they have
+  // already stepped somewhere else in the meantime.
+  let _frameToken = 0;
 
   /// Turn a backend failure code into something a user can act on. The
   /// backend speaks English and machine-readable codes; the UI speaks
@@ -81,34 +102,36 @@ export function createVideoController(deps) {
   /** Fetch ffprobe info for one video. Cached per-path. */
   async function getVideoMeta(path) {
     if (_videoMetaCache.has(path)) return _videoMetaCache.get(path);
-    try {
-      const reply = await invokeLabeler("read_video_info", { path });
-      // The reply is the raw `ReadVideoInfoReply` struct: top-level
-      // `{ width, height, fps, frame_count, codec, duration_ms, ok,
-      // error, message }` — there is no `{ ok, result }` wrapper in CEF
-      // mode. `ok` is false when ffprobe is missing or failed, and
-      // `error` says which.
-      const meta = {
-        width: reply?.width || 0,
-        height: reply?.height || 0,
-        fps: reply?.fps || 0,
-        frameCount: reply?.frame_count || reply?.frameCount || 0,
-        durationMs: reply?.duration_ms || reply?.durationMs || 0,
-        codec: reply?.codec || "",
-        ok: reply?.ok === true,
-        error: reply?.error || "",
-        message: reply?.message || "",
-      };
-      _videoMetaCache.set(path, meta);
-      return meta;
-    } catch (err) {
-      console.error("[video] read_video_info failed:", err);
-      return {
-        width: 0, height: 0, fps: 0, frameCount: 0, durationMs: 0,
-        codec: "", ok: false, error: "tool_failed",
-        message: String(err),
-      };
-    }
+    const pending = (async () => {
+      try {
+        const reply = await invokeLabeler("read_video_info", { path });
+        // The reply is the raw `ReadVideoInfoReply` struct: top-level
+        // `{ width, height, fps, frame_count, codec, duration_ms, ok,
+        // error, message }` — there is no `{ ok, result }` wrapper in CEF
+        // mode. `ok` is false when ffprobe is missing or failed, and
+        // `error` says which.
+        return {
+          width: reply?.width || 0,
+          height: reply?.height || 0,
+          fps: reply?.fps || 0,
+          frameCount: reply?.frame_count || reply?.frameCount || 0,
+          durationMs: reply?.duration_ms || reply?.durationMs || 0,
+          codec: reply?.codec || "",
+          ok: reply?.ok === true,
+          error: reply?.error || "",
+          message: reply?.message || "",
+        };
+      } catch (err) {
+        console.error("[video] read_video_info failed:", err);
+        return {
+          width: 0, height: 0, fps: 0, frameCount: 0, durationMs: 0,
+          codec: "", ok: false, error: "tool_failed",
+          message: String(err),
+        };
+      }
+    })();
+    _videoMetaCache.set(path, pending);
+    return pending;
   }
 
   /** Select a video file and load frame 0 by default. */
@@ -116,13 +139,22 @@ export function createVideoController(deps) {
     const st = getState();
     if (idx < 0 || idx >= st.videos.length) return;
     const item = st.videos[idx];
+    // Remember where the user was: if they step to another frame while
+    // this selection is still loading, the frame they picked wins.
+    const frameTokenAtStart = _frameToken;
     // Persist whatever the previous video had pending before switching.
     await flushCurrentFrame();
+    // A different video gets a fresh view: the old zoom / pan belonged
+    // to the old video's frames.
+    _viewVideoPath = null;
     setState({
       currentVideoIdx: idx,
       currentVideo: item,
       currentFrame: 0,
       annotatedFrames: [],
+      // The old video's frame count must not be used to clamp a frame of
+      // the new one.
+      videoMeta: null,
     });
     setTimelineVisible(true);
     showEmptyHint("读取视频信息…");
@@ -131,6 +163,9 @@ export function createVideoController(deps) {
     if (!meta.ok) {
       flashHint(describeToolError(meta.error, meta.message), "info");
     }
+    // The user moved on while we were loading: do not throw away the
+    // frame they picked.
+    if (_frameToken !== frameTokenAtStart) return;
     await selectFrame(0);
   }
 
@@ -138,14 +173,27 @@ export function createVideoController(deps) {
   async function selectFrame(frame) {
     const st = getState();
     if (!st.currentVideo) return;
+    // Every frame selection gets its own number: a selection that is
+    // still loading must not overwrite a newer one.
+    _frameToken = _frameToken + 1;
     const meta = st.videoMeta || (await getVideoMeta(st.currentVideo.path));
+    // A video switch clears the meta, so a frame selection that raced
+    // the switch has to publish the one it fetched — the frame readout
+    // reads it from the state.
+    if (!st.videoMeta) setState({ videoMeta: meta });
     const max = (meta.frameCount || 0) > 0 ? meta.frameCount - 1 : 0;
     const clamped = Math.max(0, Math.min(max, Math.floor(frame)));
+    // Remember the target BEFORE the first await, so a step that arrives
+    // while this frame is still loading continues from here.
+    _targetFrame = clamped;
+    // The view is preserved only while we stay inside the video whose
+    // frames it was fitted for.
+    const preserveView = _viewVideoPath === st.currentVideo.path;
     // Persist any pending edits for the current frame before switching.
     await flushCurrentFrame();
     setState({ currentFrame: clamped });
     await loadLabelForFrame(st.currentVideo, clamped);
-    await loadAndShowFrame(st.currentVideo, clamped);
+    await loadAndShowFrame(st.currentVideo, clamped, preserveView);
     updateCoverage();
   }
 
@@ -194,8 +242,11 @@ export function createVideoController(deps) {
   /**
    * Read the JPEG bytes for a frame and render it into the existing
    * <img> element so the canvas overlay still lines up.
+   *
+   * `preserveView` is forwarded to the layout hook: the canvas is
+   * resized for the new frame, but the zoom / pan is kept.
    */
-  async function loadAndShowFrame(item, frame) {
+  async function loadAndShowFrame(item, frame, preserveView = false) {
     const token = ++_frameLoadToken;
     const st = getState();
     showEmptyHint("加载帧…");
@@ -223,17 +274,27 @@ export function createVideoController(deps) {
       // Reuse the same onload path the image loader uses, so natural-size
       // measurement and layout reflow happen uniformly.
       els.image.hidden = false;
-      els.image.onload = () => {
+      const onImgLoad = () => {
         const w = els.image.naturalWidth, h = els.image.naturalHeight;
         setState({ imgNatural: { w, h } });
         // The frame's <img> element renders the decoded video frame via
         // object-fit: contain inside the aspect-locked frame. The canvas
         // overlay is transparent except for annotations. Same wiring as
         // image-mode.
-        onFrameLoaded?.({ w, h });
+        onFrameLoaded?.({ w, h }, { preserveView });
+        // The view now belongs to this video: further frame steps keep
+        // the zoom / pan, a different video starts fresh.
+        _viewVideoPath = item.path;
       };
+      // The same frame has the same data URL, and the browser does not
+      // fire `load` again for an unchanged src. Re-selecting the video
+      // (or coming back to a frame that is already on screen) would
+      // therefore never run the layout hook, so run it by hand.
+      const unchanged = els.image.src === dataUrl && els.image.complete;
+      els.image.onload = onImgLoad;
       els.image.onerror = () => showEmptyHint(`第 ${frame} 帧加载失败`);
       els.image.src = dataUrl;
+      if (unchanged) onImgLoad();
       // Update menubar zoom + frame readout.
       updateFrameReadout(frame, st.videoMeta?.frameCount || 0, st.videoMeta?.fps || 0);
     } catch (err) {
@@ -339,7 +400,14 @@ export function createVideoController(deps) {
   async function stepFrame(delta) {
     const st = getState();
     if (!st.currentVideo) return;
-    await selectFrame(st.currentFrame + delta);
+    // Step from the frame we are heading to, not from the one that is
+    // still on screen: `state.currentFrame` only catches up when the
+    // frame has finished loading, and a frame load takes as long as
+    // ffmpeg needs. Stepping from the displayed frame made a second
+    // click compute the same target as the first one, so the step was
+    // silently swallowed.
+    const base = _targetFrame === null ? st.currentFrame : _targetFrame;
+    await selectFrame(base + delta);
   }
 
   /**

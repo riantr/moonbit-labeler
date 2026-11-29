@@ -666,9 +666,14 @@ function loadLabelFor(item, opts = {}) {
 // ============================================================
 // Layout: lock the image and overlay to a shared viewport div.
 // Re-measured whenever the stage reflows via ResizeObserver.
+//
+// `opts.preserveView` keeps the current zoom / pan instead of resetting
+// it. Video mode uses it so that stepping to the next frame does not
+// throw away the zoom the user just made — the canvas still has to be
+// resized for the new frame, only the view is left alone.
 // ============================================================
 
-function layoutCanvas() {
+function layoutCanvas(opts = {}) {
   const stage = document.getElementById("stage");
   // In moonbit mode the <img> element is hidden, so we can't read its
   // getBoundingClientRect. Compute the fitted frame size from the
@@ -702,6 +707,7 @@ function layoutCanvas() {
     // finished can bail out if the user already moved on.
     layoutToken: state.selectToken,
     checkLayoutToken: () => state.selectToken,
+    preserveView: !!opts.preserveView,
   });
   if (result) state.imgDisplay = result;
 }
@@ -744,7 +750,11 @@ function setTimelineVisible(visible) {
 
 function updateFrameReadout(frame, total, fps, coverage) {
   if (els.frameNo) els.frameNo.textContent = String(frame);
-  if (els.frameTotal) els.frameTotal.textContent = String(Math.max(0, total - 1));
+  // The readout is "frame N of M" -- M is the number of frames in the
+  // video. The slider's max is the LAST index, which is one less, so
+  // the two are deliberately different: a 30-frame video reads "0 / 30"
+  // and the slider runs 0..29.
+  if (els.frameTotal) els.frameTotal.textContent = String(Math.max(0, total));
   if (els.frameSlider) {
     const maxAttr = Math.max(0, total - 1);
     if (Number(els.frameSlider.max) !== maxAttr) {
@@ -2712,6 +2722,20 @@ function waitForBridge(attempt = 0) {
         return infos[infos.length - 1];
       },
       get allAnnotations() { return state.label?.infos ?? []; },
+      // Load a folder without the picker.
+      //
+      // The "Browse" button opens a **modal** native dialog (PowerShell's
+      // FolderBrowserDialog on Windows), and the webkit fallback cannot
+      // work around it: on CEF 150 the sandboxed renderer no longer
+      // fills `File.path`, so there is no folder path to recover from a
+      // picked file either. A script therefore has no way in — which is
+      // why the end-to-end video check (real ffmpeg, real video file,
+      // real CEF) needs this hook to drive the app.
+      //
+      // It is the same entry point the Browse button ends up calling, so
+      // nothing is bypassed: the folder scan, the class scan and the
+      // file list all run exactly as they do for a user.
+      loadFolder: (path) => listImages(path),
     });
     bindEvents();
     setupMenubar();
@@ -2758,13 +2782,16 @@ function initVideoController() {
 /// notify the canvas overlay when a freshly-decoded frame is ready.
 /// Mirrors `onImageLoad` but takes dimensions from the caller since
 /// the <img> onload may fire after we've moved on.
-function onFrameLoaded(natural) {
+///
+/// `opts.preserveView` is passed through to the layout: video mode
+/// keeps the user's zoom / pan while stepping through frames.
+function onFrameLoaded(natural, opts = {}) {
   applyFrameLoaded(natural, {
     imageFrame: els.imageFrame,
     imageBox: els.imageBox,
     onLayout: (n) => {
       state.imgNatural = n;
-      layoutCanvas();
+      layoutCanvas({ preserveView: !!opts.preserveView });
     },
   });
 }
