@@ -40,8 +40,10 @@ Video-mode details: see [doc/VIDEO_LABELING.md](doc/VIDEO_LABELING.md).
 > **As of the 0.9.0 dependency bump, neither module hits this any more.**
 > The root module dropped the unused `wzzc-dev/moui` import back in `c64fc33`
 > (every `@moui.` reference lives in `app_moui/`, a separate module), and the
-> `app_moui` upgrade to `moui@0.6.1` moved the chain to
-> `Milky2018/moon_accesskit@0.4.2` + `Milky2018/svg@0.6.0` + `Milky2018/css@0.6.0`,
+> `app_moui` upgrade to `moui@0.10.4` kept the chain on
+> `Milky2018/moon_accesskit@0.4.2` + `Milky2018/svg@0.6.0` + `Milky2018/css@0.6.0`
+> (plus `Milky2018/moon_zeno@0.1.5`, `wzzc-dev/window@0.5.4-0.2.13` and
+> `wzzc-dev/windowing@0.1.2`),
 > all of which ship a proper `moon.mod`. Verified by scanning both `.mooncakes/`
 > trees after a clean resolve: zero `moon.mod.json` files. The migration step in
 > the two `app-moui` CI jobs is kept as belt-and-braces, but it now finds
@@ -281,6 +283,24 @@ The `moonbitlang/async` → `moonbitlang/core/async` swap, the Proton
 together with a moon toolchain move (0.1.20261012 → 0.1.20261104). The
 following are the non-obvious facts; each one cost a compile cycle to
 learn.
+
+- **Re-checked 2026-11-29: Proton is already at the newest published
+  version, 0.10.1 — there is nothing to upgrade.** Six surfaces agree, and
+  the check is worth repeating because "latest" moves: (1) `moon update`
+  (registry index refreshed) then `moon view moonbit-community/proton`
+  reports `Latest: 0.10.1`, published 2026-11-25, 33 versions; (2) `moon
+  view --versions` lists 0.10.1 at the top; (3) `moon tree` resolves every
+  Proton package (`proton`, `proton_config`, `proton_ffi`, `proton_rsa`,
+  `proton_pki`, `proton_updater`, `proton_contract`) at 0.10.1; (4) the
+  installed `proton_cli` reports 0.10.1; (5) upstream's default branch HEAD
+  is `b435360 chore(release): prepare Proton 0.10.1`, with no release after
+  it and no tags or GitHub releases at all; (6) `moonbit-community/proton_cli`
+  also reports 0.10.1. The pin therefore stays, and so does the toolchain
+  pin: 0.10.1 is still the newest `proton_cli`, and it still does not build
+  against the 1.0 stdlib (the `CancellationHandler` breakage below).
+  **Proton modules are lockstep-versioned** — the CLI, the framework, the
+  extensions, the packager and the CEF setup tool must come from the same
+  release, so `proton_cli@0.10.1` is installed alongside `proton@0.10.1`.
 
 - **`moonbitlang/core/async` is a package inside the builtin
   `moonbitlang/core` module, not a module of its own.** `moonbitlang/core/async`
@@ -581,15 +601,32 @@ learn.
 > (superseded on 2026-11-28 — see the next block for the current pins.)
 > **Updated 2026-11-28 — `app_moui/` still builds and its full suite still
 > passes (365/365) after `riantr/moonbit_image` 0.3.9 → 0.3.14 and
-> `moonbitlang/x` 0.5.6 → 0.5.9.** `moui` stays at **0.6.1**: the registry
-> now has 0.10.1, but that is a four-minor-version jump on a spike module
-> whose upstream has a known `@views.button` rendering bug, so it is a
-> separate piece of work rather than something to smuggle into a release.
-> `app_moui/moon.mod` is now:
+> `moonbitlang/x` 0.5.6 → 0.5.9.** `moui` stayed at **0.6.1** back then: the
+> registry had 0.10.1, and a four-minor-version jump on a spike module whose
+> upstream has a known `@views.button` rendering bug was left as a separate
+> piece of work rather than something to smuggle into a release.
+> `app_moui/moon.mod` was then:
 >
 >     "wzzc-dev/moui@0.6.1",
 >     "riantr/moonbit_image@0.3.14",
 >     "moonbitlang/x@0.5.9",
+>
+> **Updated 2026-11-29 — that separate piece of work is done: `moui` is now
+> at 0.10.4, the registry's newest.** `app_moui/moon.mod` is now:
+>
+>     "wzzc-dev/moui@0.10.4",
+>     "riantr/moonbit_image@0.3.14",
+>     "moonbitlang/x@0.5.9",
+>
+> Measured on the pinned toolchain (0.10.22+124d61d05): `moon check
+> --target native` → **0 errors**, and the warning count is **unchanged at
+> 1423** — measured against the same command on 0.6.1, so the bump adds no
+> new diagnostics (all 1423 are the toolchain's `test_unqualified_package`
+> warnings on our own test files). `moon test` → **365/365**. The chain grew
+> by three packages (`Milky2018/moon_zeno@0.1.5`, `wzzc-dev/window@0.5.4-0.2.13`,
+> `wzzc-dev/windowing@0.1.2`); every one of them ships a proper `moon.mod`, so
+> a clean resolve still leaves **zero** `moon.mod.json` files in
+> `app_moui/.mooncakes/`.
 >
 > **The `Milky2018/css@0.6.0` override is gone, and no replacement is
 > needed.** The old chain was: moui 0.2.2 pins `Milky2018/svg@0.5.3`, which
@@ -688,7 +725,7 @@ learn.
 >     `moon.mod.json` at '.mooncakes/<pkg>' is no longer supported.
 >     Run `moon fmt` to migrate to `moon.mod`.
 >
-> `moui@0.6.1` pulls `moon_accesskit@0.4.2`, which ships a proper
+> `moui@0.10.4` pulls `moon_accesskit@0.4.2`, which ships a proper
 > `moon.mod`, so a clean resolve now leaves **zero** `moon.mod.json` files
 > in `app_moui/.mooncakes/`. The migration step in the two `app-moui` CI
 > jobs is kept as belt-and-braces and now reports "no deprecated

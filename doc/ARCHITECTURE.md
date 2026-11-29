@@ -28,12 +28,13 @@ The IPC bridge is bidirectional JSON-RPC over the V8↔C FFI.
 ## Module dependency tree
 
 ```
-moon.mod  (riantr/moonbit_labeler@0.2.12)
-  ├── moonbitlang/async@0.22.5
-  ├── moonbit-community/proton@0.4.0          (CEF runtime)
-  ├── moonbit-community/proton_contract@0.4.0 (typed IPC contract)
-  ├── riantr/moonbit_image@0.3.7              (BMP/QOI/TGA/PNG/GIF/JPEG)
-  └── (MoUI is not a root dependency — `app_moui/` is a separate module)
+moon.mod  (riantr/moonbit_labeler@0.2.19)
+  ├── moonbit-community/proton@0.10.1          (CEF runtime)
+  ├── moonbit-community/proton_contract@0.10.1 (typed IPC contract)
+  ├── riantr/moonbit_image@0.3.14              (BMP/QOI/TGA/PNG/GIF/JPEG/ICO/TIFF)
+  └── (MoUI is not a root dependency — `app_moui/` is a separate module;
+       the async runtime is not a dependency either — it comes from the
+       toolchain's builtin `moonbitlang/core` module)
 
 app/                       ─ entry point
   ├── main.mbt              ─ CEF/Proton + stdio dispatch

@@ -545,7 +545,7 @@ jobs:
       # Windows wants none of it, so the 365 tests run in the
       # app-moui-windows job below and this one stays check-only.
 
-      # Belt-and-braces. `moui@0.6.1` pulls `moon_accesskit@0.4.2`, which
+      # Belt-and-braces. `moui@0.10.4` pulls `moon_accesskit@0.4.2`, which
       # ships a proper `moon.mod`, so a clean resolve leaves zero
       # `moon.mod.json` files and this loop finds nothing to migrate. It
       # stays because a future dependency could reintroduce one: moon
