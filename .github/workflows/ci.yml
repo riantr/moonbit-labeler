@@ -92,6 +92,43 @@ jobs:
             echo "typos not available; skipping"
           fi
 
+  # The frontend half of the app has its own black-box suite under
+  # frontend/qa/ — the pickers (webkit-pickers.js) and the video
+  # controller (video.js). **It was never run by any workflow**, so a
+  # regression in the folder picker or in the per-frame video semantics
+  # could reach a release unnoticed: `moon test` only covers the MoonBit
+  # side, and the packaged app is only smoke-checked for "it starts".
+  #
+  # The suite is jsdom-only — no browser, no CEF, no MoonBit build — so
+  # it is a fast gate. What it locks is the frontend's half of the
+  # video contract: one annotation set per frame (a box drawn on frame 5
+  # must not reappear on frame 9), "copy this frame to the next" keeping
+  # the object ids but not the coordinates, and the annotated-frame
+  # list staying in step with what was actually written.
+  #
+  # The glob is unquoted on purpose: bash expands it, so the command
+  # works on any Node version. Locally on Windows, quote it instead
+  # (node --test "qa/*.test.mjs"), because PowerShell does not expand
+  # globs.
+  frontend-qa:
+    name: frontend QA (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Frontend deps
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend black-box tests
+        working-directory: frontend
+        run: node --test qa/*.test.mjs
+
   # Build + test on Linux. proton packaging is Windows-only and is
   # covered by the windows job below.
   test-linux:
