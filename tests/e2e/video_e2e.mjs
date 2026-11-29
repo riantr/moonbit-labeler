@@ -191,6 +191,42 @@ const forceFrame = async () => {
 };
 
 // ---------------------------------------------------------------------------
+// Phase 0 — take the app over.
+//
+// The app auto-loads the last folder from its local storage when it
+// starts, and that scan can take minutes on a big dataset -- long
+// enough to replace the file list in the middle of the run and to
+// derail the drive. So the harness starts from a clean slate: it saves
+// the app's local state, clears it and reloads the page, which leaves
+// the app with no folder to auto-load. The saved state is put back at
+// the end.
+// ---------------------------------------------------------------------------
+const savedStorage = await evaluate(`(() => {
+  const data = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    data[k] = localStorage.getItem(k);
+  }
+  localStorage.clear();
+  setTimeout(() => location.reload(), 20);
+  return JSON.stringify(data);
+})()`);
+
+let booted = false;
+for (let i = 0; i < 80 && !booted; i++) {
+  await new Promise((r) => setTimeout(r, 500));
+  try {
+    booted = await evaluate("!!window.__labelerDebug");
+  } catch (e) {
+    // The execution context is still being replaced.
+  }
+}
+if (!booted) {
+  console.error("the app did not come back after the reload");
+  process.exit(5);
+}
+
+// ---------------------------------------------------------------------------
 // Phase 1 — in the page: load the folder, select the video, wait for the
 // first frame, and install the helpers the later phases use.
 // ---------------------------------------------------------------------------
@@ -509,6 +545,17 @@ const report = {
   framesForced,
 };
 console.log(JSON.stringify(report, null, 2));
+
+// Put the app's local state back (the recent-folder list).
+try {
+  await evaluate(`(() => {
+    const data = ${savedStorage};
+    for (const k of Object.keys(data)) localStorage.setItem(k, data[k]);
+    return "1";
+  })()`);
+} catch (e) {
+  console.log("could not restore the local storage: " + e.message);
+}
 
 console.log("\n=== app console ===");
 for (const l of consoleLines) console.log(l);
