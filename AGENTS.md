@@ -475,6 +475,13 @@ learn.
     compositor frame with a tiny `Page.captureScreenshot` before every
     measurement; do not read "the canvas is 0×0" as an app defect without
     checking `document.visibilityState` first.
+  - **The app auto-loads the last folder from its local storage at
+    startup.** On a big dataset that scan takes minutes — long enough to
+    replace the file list in the middle of a run, after which the
+    harness drives a *different* video than the fixture (the label
+    document comes back with extra frame sets). The harness therefore
+    saves the app's local state, clears it and reloads the page before
+    it starts, and puts the state back afterwards.
 - **Published-package consumer check:** `examples/consumer/run.sh` (or
   `bash examples/consumer/run.sh`) scaffolds a throwaway module, resolves
   `riantr/moonbit_labeler` from mooncakes.io, copies `examples/consumer/`
