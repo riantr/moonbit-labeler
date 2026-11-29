@@ -43,7 +43,7 @@ function freshWindow() {
  * sets, and a frame that has no set of its own falls back to the
  * default set (the empty one here).
  */
-function makeBackend({ frameCount = 30, fps = 10, toolError = null, gateVideoInfo = null } = {}) {
+function makeBackend({ frameCount = 30, fps = 10, toolError = null, gateVideoInfo = null, gateFirstWrite = null } = {}) {
   const docs = new Map(); // path -> { frame_labels: [...] }
   const calls = [];
 
@@ -93,6 +93,12 @@ function makeBackend({ frameCount = 30, fps = 10, toolError = null, gateVideoInf
           };
         }
         if (op === "ext:labeler/write_video_label") {
+          // The gate holds the first write back, so a frame selection
+          // can be parked in its flush while a newer one overtakes it.
+          if (gateFirstWrite && !gateFirstWrite.used) {
+            gateFirstWrite.used = true;
+            await gateFirstWrite.promise;
+          }
           const frame = payload.frame;
           const parsed = JSON.parse(payload.content);
           const doc = docs.get(payload.path) || { frame_labels: [] };
@@ -497,6 +503,44 @@ test("concurrent callers share one ffprobe run", async () => {
 
   const infoCalls = backend.calls.filter((c) => c.op === "ext:labeler/read_video_info");
   assert.equal(infoCalls.length, 1, "the video info is fetched once");
+});
+
+// ---------------------------------------------------------------------------
+// Two frame selections at once (the slider fires one per drag pixel).
+// ---------------------------------------------------------------------------
+
+test("a superseded frame selection does not take the state back", async () => {
+  const gate = deferred();
+  const { controller, state } = await makeController({ gateFirstWrite: gate });
+
+  await controller.selectVideo(0);
+  await tick();
+
+  // The current frame has unsaved edits, so leaving it flushes them —
+  // and that flush is what a slow write parks the selection in.
+  state.label = {
+    img_name: "clip_001.mp4",
+    frames: [0],
+    infos: [{ id: "obj_a", shape: "rect", type: "object", points: [[1, 1], [2, 2]] }],
+    bindings: [],
+  };
+  state.dirty = true;
+
+  // The older selection parks in the gated write ...
+  const older = controller.selectFrame(6);
+  await tick();
+  // ... and a newer one overtakes it while it waits.
+  const newer = controller.selectFrame(9);
+  await tick();
+  gate.release();
+  await Promise.all([older, newer]);
+  await tick();
+
+  assert.equal(
+    state.currentFrame,
+    9,
+    "the newest frame selection owns the state, not the one it overtook",
+  );
 });
 
 // ---------------------------------------------------------------------------

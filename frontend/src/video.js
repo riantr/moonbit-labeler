@@ -176,6 +176,7 @@ export function createVideoController(deps) {
     // Every frame selection gets its own number: a selection that is
     // still loading must not overwrite a newer one.
     _frameToken = _frameToken + 1;
+    const token = _frameToken;
     // Remember the target BEFORE the first await, so a step that arrives
     // while this frame is still loading continues from here.
     _targetFrame = Math.max(0, Math.floor(frame));
@@ -192,6 +193,10 @@ export function createVideoController(deps) {
     const preserveView = _viewVideoPath === st.currentVideo.path;
     // Persist any pending edits for the current frame before switching.
     await flushCurrentFrame();
+    // A newer frame selection took over while we were flushing (the
+    // slider fires one call per pixel of a drag, and a frame with
+    // unsaved edits flushes before it moves on): it owns the state now.
+    if (token !== _frameToken) return;
     setState({ currentFrame: clamped });
     await loadLabelForFrame(st.currentVideo, clamped);
     await loadAndShowFrame(st.currentVideo, clamped, preserveView);
