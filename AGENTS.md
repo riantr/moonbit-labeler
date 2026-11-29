@@ -439,7 +439,30 @@ learn.
   executable with the CEF runtime beside it, i.e. the packaged app under
   `target/proton-dist/moonbit-labeler/` (a bare `moon build` output exits with
   STATUS_DLL_NOT_FOUND — the app links against libcef even in `--stdio` mode).
-- Frontend black-box: `node frontend/qa/webkit_picker_blackbox.test.mjs`.
+- Frontend black-box: `cd frontend && node --test "qa/*.test.mjs"` — the
+  pickers (`webkit_picker_blackbox.test.mjs`), the video controller
+  (`video_controller_blackbox.test.mjs`) and the canvas layout
+  (`layout_canvas_blackbox.test.mjs`). They fake the `ext:labeler/*` IPC
+  boundary, so they need neither ffmpeg nor a filesystem. **Quote the glob
+  on Windows** — PowerShell does not expand it. The CI job
+  `frontend-qa` (ubuntu) runs the same suite with an *unquoted* glob
+  (bash expands it).
+- **Video end-to-end against the packaged app (Node + CDP):**
+  `tests/e2e/video_e2e.mjs` drives the packaged Proton app over the
+  DevTools protocol with a real video and the real ffmpeg: load a folder,
+  pick the video, extract a frame, draw a rectangle, step to the next
+  frame (which must be empty), copy to the next frame, `Ctrl+S`, and check
+  the label document on disk. It needs the packaged app, ffmpeg and
+  `PROTON_REMOTE_DEBUGGING_PORT`, so it is **not** in CI — run it locally
+  (the file header has the exact invocation).
+  - **The CEF page reports `document.visibilityState === "hidden"` when the
+    app runs without an interactive desktop**, and Chromium suspends
+    `requestAnimationFrame` for hidden pages. The app defers its layout
+    to a rAF callback, so nothing would be laid out and the canvas would
+    stay 0×0 — a *harness* artefact, not an app bug. The harness forces a
+    compositor frame with a tiny `Page.captureScreenshot` before every
+    measurement; do not read "the canvas is 0×0" as an app defect without
+    checking `document.visibilityState` first.
 - **Published-package consumer check:** `examples/consumer/run.sh` (or
   `bash examples/consumer/run.sh`) scaffolds a throwaway module, resolves
   `riantr/moonbit_labeler` from mooncakes.io, copies `examples/consumer/`

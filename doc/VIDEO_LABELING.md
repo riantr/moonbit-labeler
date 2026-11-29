@@ -199,6 +199,24 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
 `Timeline` 用 `<input type="range">` 实现就够。文件列表中视频条目带一个
 ▶ 角标，区分 JPG / PNG / MP4。
 
+### 8.1 画布与视图（视频模式）
+
+- **帧尺寸即画布尺寸**。抽到一帧后，画布按该帧的自然尺寸重新布局；
+  覆盖层 `canvas.annotation-overlay` 与 `<img>` 共用同一个屏幕矩形，
+  鼠标坐标才能直接换算成帧内像素。读数里的分母是**总帧数**
+  （30 帧的片子读作 `0 / 30`），滑块的 max 是最后一个下标（0 基，`total - 1`）。
+- **视图属于视频，不属于帧**。切到下一帧时画布会按新帧重新定尺，但
+  **不重置缩放与平移**——逐帧标注的意义就在于把同一个物体画在多帧上，
+  每次切帧都把用户刚调好的缩放冲掉是没法用的。换一个视频时才重新适配
+  （`fitView`）。
+- **切帧与选视频的竞态**。帧号在请求发出之前就记下来，视频选择另有一个
+  令牌，于是：
+  - 连点两次"下一帧"不会吞掉其中一次（目标帧与已显示帧分开记）；
+  - 选视频的过程中用户已经切到别的帧，迟到的 `selectFrame(0)` 不会把
+    用户拽回第 0 帧；
+  - 同一帧的 data URL 不变时浏览器不会再次触发 `load`，此时布局钩子
+    由前端直接调用，不会漏掉重新布局。
+
 ## 9. 测试
 
 - `extensions/labeler/video_label_test.mbt` —— 帧隔离、合并语义、旧扁平格式兼容、
@@ -207,3 +225,20 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
 - `tests/stdio/video_stdio_blackbox.test.mjs` —— 通过真实 `--stdio` 桥跑完整链路：
   逐帧隔离、`annotated_frames`、磁盘上的 `frame_labels` 形状。CI 装了 ffmpeg，
   因此带 `--expect-ffmpeg` 参数运行，会额外断言抽帧成功。
+- `frontend/qa/video_controller_blackbox.test.mjs` —— 前端那一半：帧隔离、
+  "复制到下一帧"保留 id 但不共享坐标、已标注帧列表与覆盖率读数、
+  切帧保留缩放而换视频重新适配、选视频与切帧的竞态、ffmpeg 缺失时的提示。
+  IPC 边界是假的（用的就是后端注册的 `ext:labeler/*` op 名），
+  所以不需要 ffmpeg、不碰文件系统。
+- `frontend/qa/layout_canvas_blackbox.test.mjs` —— 画布布局契约：没有尺寸的帧
+  不布局；新图重置视图并适配；`preserveView` 只重新定尺、不动缩放。
+- `tests/e2e/video_e2e.mjs` —— **打包后的应用**上的端到端检查：真视频 + 真 ffmpeg，
+  通过 CDP 驱动界面：抽帧 → 画布按帧定尺 → 第 5 帧画框 → 第 9 帧必须为空
+  （帧隔离）→ 缩放在切帧后必须保留 → 复制到第 6 帧 → Ctrl+S → 校验磁盘上的
+  `frame_labels`。它需要打包好的应用与 ffmpeg，因此**不进 CI**，按文件头的
+  说明在本地跑。
+
+> 前端 QA 套件（`frontend/qa/*.test.mjs`）现在由 CI 的 `frontend-qa` job 执行
+> （Node 22 + `npm ci` + `node --test qa/*.test.mjs`）。
+> 在此之前这套测试**没有任何 workflow 会跑**。
+

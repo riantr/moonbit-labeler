@@ -112,7 +112,9 @@ bundled script instead — see [Build & run](#build--run).
 - **Video annotation** — one JSON per video, holding one annotation set
   per frame in a `frame_labels` array (the top-level `infos` / `bindings`
   stay the "default set" so older files read unchanged). Frame timeline +
-  copy-to-next + coverage badge. See [doc/VIDEO_LABELING.md](doc/VIDEO_LABELING.md).
+  copy-to-next + coverage badge, and the zoom / pan survives a frame step
+  so one object can be drawn across frames at the same magnification. See
+  [doc/VIDEO_LABELING.md](doc/VIDEO_LABELING.md).
 - **Two render modes** — native browser `<img>` (default) and backend
   decode (`moonbit`, re-encoded to BMP and handed over as a data URL),
   selectable at runtime via the Settings menu.
