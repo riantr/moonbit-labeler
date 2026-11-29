@@ -464,6 +464,38 @@ const saved = JSON.parse(await evaluate(`(() => {
   });
 })()`));
 
+// ---------------------------------------------------------------------------
+// Phase 6 — the class rename. It rewrites the whole document on disk, so
+// every frame's set has to follow, and the current frame has to be read
+// back — otherwise the next autosave would write the old class name back
+// over the rename.
+// ---------------------------------------------------------------------------
+const renamed = JSON.parse(await evaluate(`(async () => {
+  const { st } = window.__e2e;
+  // The app asks for the new name and for a confirmation. An automated
+  // run answers them the way a user would.
+  window.prompt = () => "widget";
+  window.confirm = () => true;
+  const item = document.querySelector('[data-action="rename-class-current"]');
+  if (!item) throw new Error("no rename-class menu item");
+  item.click();
+  await window.__e2e.sleep(3000);
+  return JSON.stringify({
+    labelTypes: (st.label && st.label.infos ? st.label.infos : []).map((i) => i.type),
+    classes: st.classes.map((c) => c.name),
+    dirty: st.dirty,
+  });
+})()`));
+await forceFrame();
+
+// Save once more: a stale in-memory label would put "object" back.
+await evaluate(`(async () => {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }));
+  await window.__e2e.sleep(1500);
+  return "1";
+})()`);
+await forceFrame();
+
 const report = {
   setup: setupReport,
   geometry: geoReport,
@@ -473,6 +505,7 @@ const report = {
   beforeCopy,
   afterCopy,
   saved,
+  renamed,
   framesForced,
 };
 console.log(JSON.stringify(report, null, 2));
@@ -563,6 +596,20 @@ if (set5 && (set5.infos || []).length !== 1) problems.push("frame 5 does not car
 if (set6 && (set6.infos || []).length !== 1) problems.push("frame 6 does not carry the copy");
 if (set5 && set6 && set5.infos[0].id !== set6.infos[0].id) problems.push("the copy changed the id on disk");
 if (saved.dirty) problems.push("the document is still dirty after Ctrl+S");
+
+// The class rename has to reach every frame of the video, and the frame
+// on screen has to be read back — a stale in-memory label would put the
+// old class name back on the next save.
+const onDiskTypes = sets.flatMap((s) => (s.infos || []).map((i) => i.type));
+if (!onDiskTypes.length) problems.push("the rename left no annotations on disk");
+else if (onDiskTypes.some((t) => t !== "widget")) {
+  problems.push("the rename did not reach every frame: " + JSON.stringify(onDiskTypes));
+}
+if (!renamed.labelTypes || !renamed.labelTypes.length) {
+  problems.push("the current frame has no annotation after the rename");
+} else if (renamed.labelTypes.some((t) => t !== "widget")) {
+  problems.push("the current frame still shows the old class: " + JSON.stringify(renamed.labelTypes));
+}
 
 if (problems.length) {
   console.log("\nPROBLEMS:");

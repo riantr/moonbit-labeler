@@ -454,6 +454,52 @@ test("re-selecting the video still hands the frame to the host", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// The class rename rewrites the whole document on disk; the frontend only
+// holds the current frame's set, so the frame has to be read back.
+// ---------------------------------------------------------------------------
+
+test("the current frame is re-read after a class rename", async () => {
+  const { controller, state, backend } = await makeController();
+
+  await controller.selectVideo(0);
+  await controller.selectFrame(5);
+  assert.deepEqual(state.label.infos, []);
+
+  // The backend rewrote the document behind the app's back.
+  backend.docs.set("D:/demo/clip_001.mp4", {
+    frame_labels: [
+      {
+        frames: [5],
+        infos: [{ id: "obj_x", shape: "rect", type: "widget", points: [[1, 1], [2, 2]] }],
+        bindings: [],
+      },
+    ],
+  });
+
+  await controller.reloadCurrentFrame();
+
+  assert.equal(state.label.infos.length, 1);
+  assert.equal(state.label.infos[0].type, "widget", "the renamed class is on screen");
+});
+
+// ---------------------------------------------------------------------------
+// One ffprobe run, not two.
+// ---------------------------------------------------------------------------
+
+test("concurrent callers share one ffprobe run", async () => {
+  const gate = deferred();
+  const { controller, backend } = await makeController({ gateVideoInfo: gate });
+
+  const a = controller.getVideoMeta("D:/demo/clip_001.mp4");
+  const b = controller.getVideoMeta("D:/demo/clip_001.mp4");
+  gate.release();
+  await Promise.all([a, b]);
+
+  const infoCalls = backend.calls.filter((c) => c.op === "ext:labeler/read_video_info");
+  assert.equal(infoCalls.length, 1, "the video info is fetched once");
+});
+
+// ---------------------------------------------------------------------------
 // A missing ffmpeg is reported to the user, not thrown.
 // ---------------------------------------------------------------------------
 

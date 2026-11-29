@@ -227,16 +227,18 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
   因此带 `--expect-ffmpeg` 参数运行，会额外断言抽帧成功。
 - `frontend/qa/video_controller_blackbox.test.mjs` —— 前端那一半：帧隔离、
   "复制到下一帧"保留 id 但不共享坐标、已标注帧列表与覆盖率读数、
-  切帧保留缩放而换视频重新适配、选视频与切帧的竞态、ffmpeg 缺失时的提示。
+  切帧保留缩放而换视频重新适配、选视频与切帧的竞态、重命名后当前帧要重新
+  读回、并发只跑一次 ffprobe、ffmpeg 缺失时的提示。
   IPC 边界是假的（用的就是后端注册的 `ext:labeler/*` op 名），
   所以不需要 ffmpeg、不碰文件系统。
 - `frontend/qa/layout_canvas_blackbox.test.mjs` —— 画布布局契约：没有尺寸的帧
   不布局；新图重置视图并适配；`preserveView` 只重新定尺、不动缩放。
 - `tests/e2e/video_e2e.mjs` —— **打包后的应用**上的端到端检查：真视频 + 真 ffmpeg，
   通过 CDP 驱动界面：抽帧 → 画布按帧定尺 → 第 5 帧画框 → 第 9 帧必须为空
-  （帧隔离）→ 缩放在切帧后必须保留 → 复制到第 6 帧 → Ctrl+S → 校验磁盘上的
-  `frame_labels`。它需要打包好的应用与 ffmpeg，因此**不进 CI**，按文件头的
-  说明在本地跑。
+  （帧隔离）→ 缩放在切帧后必须保留 → 复制到下一帧 → Ctrl+S → 校验磁盘上的
+  `frame_labels` → 重命名类别必须改到**每一帧**，且当前帧要重新读回（否则下一次
+  autosave 会把旧类别名写回去）。它需要打包好的应用与 ffmpeg，因此**不进 CI**，
+  按文件头的说明在本地跑。
 
 > 前端 QA 套件（`frontend/qa/*.test.mjs`）现在由 CI 的 `frontend-qa` job 执行
 > （Node 22 + `npm ci` + `node --test qa/*.test.mjs`）。
