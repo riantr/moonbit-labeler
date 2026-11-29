@@ -73,6 +73,12 @@
 > 将来若要支持"按帧区间"或"轨迹"，可以在 `frame_labels` 之上再加
 > `tracks: [{ id, start, end, infos: [...] }]`，向后兼容。
 
+> **批量导出不含视频**。`export_voc_folder` / `export_yolo_folder` /
+> `export_coco_file` 走的是"标签文件的名与图片文件同名"这条规则
+> （`find_image_filename` 找不到同名图片就跳过），所以一个视频的
+> `frame_labels` **不会**被导出——VOC / YOLO / COCO 本身也没有"帧"这个概念。
+> 视频的标注要自己从 `frame_labels` 里取。
+
 ## 4. 帧↔标注绑定策略
 
 前端只持有**当前帧**的一套标注：
