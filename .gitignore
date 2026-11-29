@@ -18,8 +18,10 @@ cef_setup.log
 build_with_msvc.bat
 build.log
 # QA helper scripts/reports (local pipeline, not source).
+# Root-only: `frontend/qa/` holds the frontend black-box suites, which are
+# real source -- they are run by the `frontend-qa` CI job.
 qa_test.bat
-qa/
+/qa/
 # Analysis-tool output: `moonx riantr/LunaFlow@latest` writes a markdown
 # report plus one trace JSONL per package into reports/ — ~124 MB for this
 # tree. Local evidence, not source.
