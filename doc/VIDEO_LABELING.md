@@ -134,6 +134,12 @@ click 工具栏"复制到下一帧"
 因此顶层默认集和 `frame_labels[*].infos` 都会被改到——视频的每一帧都会跟着改名，
 不会出现"默认集改了、某一帧还是旧名字"的分裂。详见 README 的 Features 一节。
 
+后端改的是磁盘上的整份文档，而前端内存里只留着**当前帧**的那一份，所以改名之后
+必须把当前帧重新读回来（`reloadCurrentFrame`）。这次重读**不是一次导航**，
+因此它不参与帧切换的那套 token 排序：只有当应用已经切到别的帧时才放弃这次重读。
+早先它和帧加载共用同一个 token，于是任何一次还在飞行中的帧加载都能把改名
+悄悄吞掉，屏幕上的帧就留着旧类别名——下一次 autosave 会把它写回磁盘，把改名盖掉。
+
 ## 5. 后端 IPC 契约
 
 | Op                 | Request                                     | Reply                                                        |
@@ -248,6 +254,10 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
   `frame_labels` → 重命名类别必须改到**每一帧**，且当前帧要重新读回（否则下一次
   autosave 会把旧类别名写回去）。它需要打包好的应用与 ffmpeg，因此**不进 CI**，
   按文件头的说明在本地跑。
+  脚本会**自己等应用起来**：先轮询 DevTools 端点、再挑中真正的应用页面
+  （`https://proton.localhost/index.html`，而不是临时的 `about:blank`），
+  所以调用方不必再睡固定的时间；在机器负载高时这两步以前会挂死
+  （`Target.getTargets` 一直不回，最后变成 node 的 "unsettled top-level await"）。
 
 > 前端 QA 套件（`frontend/qa/*.test.mjs`）现在由 CI 的 `frontend-qa` job 执行
 > （Node 22 + `npm ci` + `node --test qa/*.test.mjs`）。

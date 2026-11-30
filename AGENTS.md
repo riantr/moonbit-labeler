@@ -502,6 +502,63 @@ learn.
     document comes back with extra frame sets). The harness therefore
     saves the app's local state, clears it and reloads the page before
     it starts, and puts the state back afterwards.
+  - **The harness must not assume the app is already up.** Two traps, both
+    found on 2026-11-30 by running the harness while a `moon` build was
+    running alongside it:
+    1. *An unbounded wait is not a wait.* The harness used to `await` the
+       DevTools endpoint and then `Target.getTargets` exactly once. Under
+       load the browser accepted the message but was still initializing,
+       so the promise never settled: node killed the run with
+       "Detected unsettled top-level await" and exit code 128, saying
+       nothing about which step had hung. Both are now polled until a
+       deadline, and every CDP command has a timeout.
+    2. *A page target is not the app's page.* Right after the attach the
+       document is still the provisional `about:blank`, whose origin is
+       opaque — so the harness's `localStorage` read threw
+       `SecurityError: Access is denied for this document`. The harness now
+       picks the target whose URL is the proton entry
+       (`https://proton.localhost/index.html`) and waits for the document
+       to leave `about:blank` before it touches local storage. That also
+       means the caller no longer needs a fixed startup sleep — the
+       harness waits for the app itself.
+    Both fixes are in `tests/e2e/video_e2e.mjs`; the failure modes are
+    documented in its header.
+  - **A CDP command that drives the app must not be retried.** The
+    harness's `evaluate` helper drives the app (draw, step, copy, save,
+    rename), so running one twice applies it twice — a second rectangle
+    on the frame, a second copy, a second rename. Only the *reads* go
+    through `evaluateRead`, which may be retried, because running a read
+    twice changes nothing. The rule is the same in the app: a retry must
+    never apply a mutation twice.
+  - **The harness names the phase it is in.** A CDP error says which
+    command failed, not which step of the run failed in, and node reports
+    a top-level-await rejection with the stack of the error's *creation*
+    (inside the websocket handler). The harness therefore tracks the
+    current phase and prints it, so a failure says "phase 'reload'" and
+    not just a JSON error.
+  - **Two intermittent behaviours of the video path are still open** (both
+    seen on 2026-11-30, each in a minority of runs, and neither
+    reproduced deterministically yet):
+    1. *A stray extra annotation on the drawn frame.* The rectangle is
+       drawn once — the overlay's event log shows exactly one
+       `mousedown`/`mousemove`/`mousemove`/`mouseup` sequence — but the
+       frame ends up carrying **two** rectangles with **identical
+       points** and different object ids. The backend's merge is a
+       replace (`merge_frame_set`), the read path projects one set, and
+       the frontend pushes a rectangle in exactly one place
+       (`onMouseUp` in `main.js`), so none of them explains a second
+       copy; the harness now dumps every annotation of the frame and a
+       timeline of the annotation count, to pin the moment it appears.
+    2. *The class rename sometimes does not reach the in-memory label.*
+       The disk is renamed correctly, but the frame on screen keeps the
+       old class name, which is the state the next autosave would write
+       back. The rename's re-read used to share the frame-navigation
+       token, so any frame load in flight could drop it; it now has its
+       own rule: a re-read is **not** a navigation, so it is not ordered
+       against frame loads at all — it is skipped only when the app has
+       moved on to another frame (`st.currentFrame !== frame`). The race
+       itself was not reproduced deterministically, so the fix is
+       "strictly safer semantics", not a proven cure.
 - **Published-package consumer check:** `examples/consumer/run.sh` (or
   `bash examples/consumer/run.sh`) scaffolds a throwaway module, resolves
   `riantr/moonbit_labeler` from mooncakes.io, copies `examples/consumer/`

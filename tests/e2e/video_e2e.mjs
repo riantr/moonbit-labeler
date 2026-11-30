@@ -31,6 +31,16 @@
 //     target/proton-dist/moonbit-labeler/moonbit-labeler.exe &
 //   $ node tests/e2e/video_e2e.mjs <datasetRoot> <port>
 //
+// The app does not have to be up when the harness starts: it waits for
+// the DevTools endpoint and then for the page target, both bounded by
+// STARTUP_TIMEOUT_MS. That matters on a loaded machine — measured on
+// 2026-11-30, a harness launched while a `moon` build was running
+// alongside it connected to the endpoint and then waited forever on
+// `Target.getTargets`, because the browser had accepted the message but
+// was still busy initializing. Before the waits were bounded that showed
+// up as node's "unsettled top-level await" and an exit code 128, with
+// nothing to say which step had hung.
+//
 // The dataset root holds the usual sibling folders: the videos live in
 // `<datasetRoot>/Video@demo/`, and the app writes the labels next to
 // them in `<datasetRoot>/Label@demo/` (that mapping is the backend's
@@ -91,7 +101,33 @@ const httpGetJson = (url) =>
     req.end();
   });
 
-const info = await httpGetJson(`http://127.0.0.1:${port}/json/version`);
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The app needs a moment to come up, and its DevTools HTTP endpoint can
+// answer before the browser is ready to serve commands. A single
+// unguarded await turns a slow start into node's "unsettled top-level
+// await" -- a hang with no diagnostic at all -- so the endpoint is
+// polled until a deadline and the failure names the port.
+const STARTUP_TIMEOUT_MS = 60000;
+
+async function fetchDebuggerInfo(port) {
+  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      return await httpGetJson(`http://127.0.0.1:${port}/json/version`);
+    } catch (e) {
+      lastError = e;
+      await delay(500);
+    }
+  }
+  throw new Error(
+    `the app did not expose a DevTools endpoint on port ${port} within ` +
+    `${STARTUP_TIMEOUT_MS} ms: ${lastError && lastError.message}`
+  );
+}
+
+const info = await fetchDebuggerInfo(port);
 const ws = new globalThis.WebSocket(info.webSocketDebuggerUrl);
 let nextId = 1;
 const pending = new Map();
@@ -108,23 +144,123 @@ ws.addEventListener("message", (ev) => {
     else p.resolve(msg.result ?? {});
   }
 });
+// A command that is accepted but never answered must not hang the whole
+// run -- the browser can take a message while it is still busy
+// initializing. `evaluate` has its own, tighter timeout; this is the
+// backstop for everything else.
+const COMMAND_TIMEOUT_MS = 90000;
+
 const send = (method, params = {}, sessionId) => {
   const id = nextId++;
   ws.send(JSON.stringify(sessionId ? { id, sessionId, method, params } : { id, method, params }));
-  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("CDP command timed out: " + method));
+    }, COMMAND_TIMEOUT_MS);
+    pending.set(id, {
+      resolve: (v) => { clearTimeout(timer); resolve(v); },
+      reject: (e) => { clearTimeout(timer); reject(e); },
+    });
+  });
 };
 
-const targets = await send("Target.getTargets");
-const page = targets.targetInfos.find((t) => t.type === "page");
+// Which step the harness is in, so a failure can name it instead of
+// dying with a bare CDP error.
+let currentPhase = "startup";
+const phase = (name) => {
+  currentPhase = name;
+  console.log("  [cdp] phase: " + name);
+};
+
+// A page navigation fails every command that is in flight with
+// "Inspected target navigated or closed". The harness triggers one
+// itself (the reload that clears the auto-load state) and the shell can
+// navigate once after the attach, so such a failure is transient: the
+// command is retried against the new document.
+const TRANSIENT_CDP = /navigated or closed|cannot find context|execution context was destroyed|target closed/i;
+const isTransient = (err) =>
+  TRANSIENT_CDP.test(String((err && err.message) || err));
+
+const sendRetryable = async (method, params = {}, sessionId, attempts = 8) => {
+  let lastError = null;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      return await send(method, params, sessionId);
+    } catch (e) {
+      if (!isTransient(e)) throw e;
+      lastError = e;
+      await delay(300);
+    }
+  }
+  throw lastError;
+};
+
+// A CDP error says which command failed, not which step of the run it
+// failed in -- and a top-level await rejection is reported by node with
+// the stack of the error's *creation*, which is inside the websocket
+// handler. So the phase is reported here.
+const reportFailure = (what, err) => {
+  const message = err && err.message ? err.message : String(err);
+  console.error("FAILED during phase '" + currentPhase + "' (" + what + "): " + message);
+  if (err && err.stack) console.error(err.stack);
+  process.exit(1);
+};
+process.on("uncaughtException", (e) => reportFailure("uncaught exception", e));
+process.on("unhandledRejection", (e) => reportFailure("unhandled rejection", e));
+
+// The browser can expose more than one page target -- an initial
+// about:blank and the app's own page -- and their order is not stable.
+// Attaching to the wrong one fails later, and in a confusing place: a
+// document that is still about:blank has an opaque origin, so reading
+// localStorage throws a SecurityError. The app's page is the one whose
+// URL is the proton entry (https://proton.localhost/index.html).
+let page = null;
+const targetDeadline = Date.now() + STARTUP_TIMEOUT_MS;
+while (!page && Date.now() < targetDeadline) {
+  const targets = await send("Target.getTargets");
+  const pages = (targets.targetInfos ?? []).filter((t) => t.type === "page");
+  console.log(
+    "  [cdp] page targets: " +
+      pages.map((t) => (t.url || "(no url)") + " | " + (t.title || "")).join(" ;; ")
+  );
+  page = pages.find((t) => t.url && !t.url.startsWith("about:")) ?? null;
+  if (!page) await delay(500);
+}
 if (!page) {
   console.error("no page target");
   process.exit(3);
 }
-const att = await send("Target.attachToTarget", { targetId: page.targetId, flatten: true });
+phase("attach");
+const att = await sendRetryable("Target.attachToTarget", { targetId: page.targetId, flatten: true });
 const sid = att.sessionId;
 await send("Runtime.enable", {}, sid);
 await send("Log.enable", {}, sid);
 await send("Page.enable", {}, sid);
+
+// Attaching is not the same as having a loaded document: right after the
+// attach the page can still be the provisional about:blank, which has an
+// opaque origin and therefore no localStorage. The harness reads
+// localStorage (to clear the app's auto-load state) before it drives the
+// app, so it waits for the document to be the real page first -- that is
+// what makes it safe to drop the fixed startup sleep from the caller.
+const documentDeadline = Date.now() + STARTUP_TIMEOUT_MS;
+let documentHref = "";
+while (Date.now() < documentDeadline) {
+  const r = await sendRetryable(
+    "Runtime.evaluate",
+    { expression: "location.href", returnByValue: true },
+    sid
+  );
+  documentHref = r.result && r.result.value ? r.result.value : "";
+  if (documentHref && !documentHref.startsWith("about:")) break;
+  await delay(250);
+}
+if (!documentHref || documentHref.startsWith("about:")) {
+  console.error("the app document never left about:blank (last href: " + documentHref + ")");
+  process.exit(6);
+}
+console.log("  [cdp] attached to " + documentHref);
 
 // Collect everything the app logs, so a failure inside a rAF callback
 // (which the page swallows) still shows up here.
@@ -155,8 +291,36 @@ ws.addEventListener("message", (ev) => {
   }
 });
 
+// A page evaluate is NOT retried: most of them drive the app (draw,
+// step, copy, save, rename), and running one twice applies it twice --
+// a second rectangle on the frame, a second copy, a second rename.
+// The reads below use `evaluateRead`, which may be retried because
+// running a read twice changes nothing.
 const evaluate = async (expression, timeoutMs = 60000) => {
   const call = send(
+    "Runtime.evaluate",
+    { expression, returnByValue: true, awaitPromise: true },
+    sid
+  );
+  const guard = new Promise((_, rej) =>
+    setTimeout(() => rej(new Error("page evaluate timed out: " + expression.slice(0, 80))), timeoutMs)
+  );
+  const r = await Promise.race([call, guard]);
+  if (r.exceptionDetails) {
+    throw new Error(
+      "page exception: " +
+        r.exceptionDetails.text +
+        " " +
+        (r.exceptionDetails.exception?.description ?? "")
+    );
+  }
+  return r.result.value;
+};
+
+// A read-only evaluate: safe to retry, because it only looks at the
+// app's state.
+const evaluateRead = async (expression, timeoutMs = 60000) => {
+  const call = sendRetryable(
     "Runtime.evaluate",
     { expression, returnByValue: true, awaitPromise: true },
     sid
@@ -201,17 +365,27 @@ const forceFrame = async () => {
 // the app with no folder to auto-load. The saved state is put back at
 // the end.
 // ---------------------------------------------------------------------------
-const savedStorage = await evaluate(`(() => {
+phase("clear the app's auto-load state");
+const savedStorage = await evaluateRead(`(() => {
   const data = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     data[k] = localStorage.getItem(k);
   }
   localStorage.clear();
-  setTimeout(() => location.reload(), 20);
   return JSON.stringify(data);
 })()`);
 
+// The reload is a CDP command, not a `location.reload()` scheduled inside
+// the page. Scheduling it inside the page left a window in which a
+// command in flight was failed with "Inspected target navigated or
+// closed"; over CDP the navigation is explicit, and the reading and
+// clearing of the storage above is idempotent, so it can simply be
+// retried if the page moves under it.
+phase("reload");
+await sendRetryable("Page.reload", { ignoreCache: false }, sid);
+
+phase("wait for the app to come back");
 let booted = false;
 for (let i = 0; i < 80 && !booted; i++) {
   await new Promise((r) => setTimeout(r, 500));
@@ -312,6 +486,40 @@ const setup = `(async () => {
 
   window.__e2e = { sleep, waitFor, stepTo, setMode, drag, zoomIn, overlay, rectOf, dbg, st };
 
+  // Watch the annotation count of the current frame, so a stray extra
+  // annotation can be pinned to the moment it appeared.
+  window.__e2e.timeline = [];
+  {
+    let last = -1;
+    const t0 = Date.now();
+    setInterval(() => {
+      const n = (st.label && st.label.infos ? st.label.infos : []).length;
+      if (n !== last) {
+        window.__e2e.timeline.push({
+          t: Date.now() - t0,
+          frame: st.currentFrame,
+          n,
+          dirty: st.dirty,
+        });
+        last = n;
+      }
+    }, 100);
+  }
+
+  // Log every mouse event the overlay canvas receives, so a duplicate
+  // annotation can be traced back to the gesture that produced it.
+  window.__e2e.events = [];
+  {
+    const el = overlay();
+    for (const type of ["mousedown", "mousemove", "mouseup", "click"]) {
+      el.addEventListener(type, (ev) => {
+        window.__e2e.events.push(
+          type + "@" + Math.round(ev.clientX) + "," + Math.round(ev.clientY)
+        );
+      });
+    }
+  }
+
   await dbg.loadFolder(${JSON.stringify(videoDir)});
   await sleep(400);
 
@@ -338,6 +546,7 @@ const setup = `(async () => {
   });
 })()`;
 
+phase("setup");
 const setupReport = JSON.parse(await evaluate(setup));
 console.log("=== setup ===");
 console.log(JSON.stringify(setupReport, null, 2));
@@ -410,7 +619,7 @@ await evaluate(`(() => {
 })()`);
 await forceFrame();
 
-const drawn = JSON.parse(await evaluate(`(() => {
+const drawn = JSON.parse(await evaluateRead(`(() => {
   const { st, dbg } = window.__e2e;
   return JSON.stringify({
     frame: st.currentFrame,
@@ -434,7 +643,7 @@ console.log("=== stepTo(9) ===");
 console.log(JSON.stringify(step9, null, 2));
 await forceFrame();
 
-const frame9 = JSON.parse(await evaluate(`(() => {
+const frame9 = JSON.parse(await evaluateRead(`(() => {
   const { st, dbg } = window.__e2e;
   return JSON.stringify({
     frame: st.currentFrame,
@@ -457,12 +666,19 @@ console.log("=== stepTo(5) again ===");
 console.log(JSON.stringify(step5b, null, 2));
 await forceFrame();
 
-const beforeCopy = JSON.parse(await evaluate(`(() => {
+const beforeCopy = JSON.parse(await evaluateRead(`(() => {
   const { st } = window.__e2e;
   return JSON.stringify({
     frame: st.currentFrame,
     annotations: (st.label && st.label.infos ? st.label.infos : []).length,
     id: (st.label && st.label.infos && st.label.infos[0] && st.label.infos[0].id) || null,
+    // Every annotation, so a stray extra one can be told apart from
+    // the drawn rectangle: a second rectangle with the same points means
+    // the gesture was applied twice, a degenerate one means a stray
+    // press.
+    all: (st.label && st.label.infos ? st.label.infos : []).map((i) => ({
+      id: i.id, shape: i.shape, type: i.type, points: i.points,
+    })),
   });
 })()`));
 
@@ -473,7 +689,7 @@ await evaluate(`(async () => {
 })()`);
 await forceFrame();
 
-const afterCopy = JSON.parse(await evaluate(`(() => {
+const afterCopy = JSON.parse(await evaluateRead(`(() => {
   const { st } = window.__e2e;
   return JSON.stringify({
     frame: st.currentFrame,
@@ -491,7 +707,7 @@ await evaluate(`(async () => {
 })()`);
 await forceFrame();
 
-const saved = JSON.parse(await evaluate(`(() => {
+const saved = JSON.parse(await evaluateRead(`(() => {
   const { st } = window.__e2e;
   return JSON.stringify({
     dirty: st.dirty,
@@ -506,7 +722,7 @@ const saved = JSON.parse(await evaluate(`(() => {
 // back — otherwise the next autosave would write the old class name back
 // over the rename.
 // ---------------------------------------------------------------------------
-const renamed = JSON.parse(await evaluate(`(async () => {
+const renamed = JSON.parse(await evaluateRead(`(async () => {
   const { st } = window.__e2e;
   // The app asks for the new name and for a confirmation. An automated
   // run answers them the way a user would.
@@ -519,6 +735,11 @@ const renamed = JSON.parse(await evaluate(`(async () => {
   return JSON.stringify({
     labelTypes: (st.label && st.label.infos ? st.label.infos : []).map((i) => i.type),
     classes: st.classes.map((c) => c.name),
+    // Which class the rename took as its source: the sidebar's selected
+    // class, or the class box's value. If the annotation was drawn with
+    // one class and the rename used another, nothing is renamed at all.
+    classIndex: st.classIndex,
+    classType: st.classType,
     dirty: st.dirty,
   });
 })()`));
@@ -543,6 +764,8 @@ const report = {
   saved,
   renamed,
   framesForced,
+  events: await evaluateRead(`JSON.stringify(window.__e2e.events || [])`),
+  timeline: await evaluateRead(`JSON.stringify(window.__e2e.timeline || [])`),
 };
 console.log(JSON.stringify(report, null, 2));
 

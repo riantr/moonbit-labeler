@@ -208,15 +208,30 @@ export function createVideoController(deps) {
    * projection, so the frontend never has to know how the on-disk
    * document is structured.
    */
-  async function loadLabelForFrame(item, frame) {
+  async function loadLabelForFrame(item, frame, opts = {}) {
     const st = getState();
-    const token = ++_frameLoadToken;
+    // A navigation load is superseded by a newer navigation: the frame
+    // it read may no longer be the one on screen. A *reload* is not a
+    // navigation -- it re-reads the frame the app is already on, after
+    // the class rename rewrote the document on disk -- so it must not
+    // take part in that ordering. It used to: a frame load that was
+    // still in flight silently dropped the rename, and the old class
+    // name stayed in memory (and the next autosave wrote it back over
+    // the rename).
+    const reload = !!opts.reload;
+    const token = reload ? null : ++_frameLoadToken;
     try {
       const reply = await invokeLabeler("read_video_label", {
         path: item.path,
         frame,
       });
-      if (token !== _frameLoadToken) return; // a newer nav preempted us
+      if (reload) {
+        // The app has to still be on this frame, or the read belongs to
+        // a frame the user has left.
+        if (st.currentFrame !== frame || st.currentVideo !== item) return;
+      } else if (token !== _frameLoadToken) {
+        return; // a newer nav preempted us
+      }
       let label = { img_name: item.name, infos: [], bindings: [], frames: [frame] };
       if (reply?.content) {
         try {
@@ -235,7 +250,7 @@ export function createVideoController(deps) {
       }
       renderAnnotations();
     } catch (err) {
-      if (token !== _frameLoadToken) return;
+      if (!reload && token !== _frameLoadToken) return;
       console.error("[video] read_video_label failed:", err);
       setState({
         label: { img_name: item.name, infos: [], bindings: [], frames: [frame] },
@@ -428,7 +443,10 @@ export function createVideoController(deps) {
   async function reloadCurrentFrame() {
     const st = getState();
     if (!st.currentVideo) return;
-    await loadLabelForFrame(st.currentVideo, st.currentFrame);
+    // `reload: true` -- this is a re-read of the frame the app is
+    // already on, not a navigation, so it must not be dropped by a
+    // frame load that is still in flight.
+    await loadLabelForFrame(st.currentVideo, st.currentFrame, { reload: true });
   }
 
   return {
