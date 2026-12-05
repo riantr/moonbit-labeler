@@ -229,6 +229,56 @@ function idsOf(labelText) {
     check("the document lists both frames", (doc.frame_labels || []).map((s) => s.frames), [[5], [9]]);
   }
 
+  // ---- the class list of a video dataset ----------------------------
+  //
+  // The sidebar's class list is built by `scan_classes`, which reads the
+  // *label* directory. A video dataset keeps its labels in the sibling
+  // `Label@demo/` folder -- the same pairing an image dataset uses with
+  // `Image@demo/`. When the label-dir derivation knew only the `Image@`
+  // prefix, the scan read the *video* folder instead: it holds no label
+  // documents, so the reply was the built-in seed list and the video's
+  // own class never reached the UI.
+  //
+  // This runs in CI, so the guard on that derivation is not local-only.
+  const norm = (p) => String(p).replace(/\\/g, "/");
+  r = await call("scan_classes", { image_path: videoDir });
+  checkTrue("scan_classes answers for a video dataset", r.ok);
+  if (r.ok) {
+    check(
+      "scan_classes reads the label folder of the video dataset",
+      norm(r.result.label_dir),
+      norm(labelDir),
+    );
+    const counted = (r.result.classes || []).filter((c) => c.count > 0);
+    check("the video's own class is counted", counted.map((c) => c.name), ["person"]);
+  }
+  // The same op, asked about the video *file* rather than its folder.
+  r = await call("scan_classes", { image_path: videoPath });
+  checkTrue("scan_classes answers for a video file", r.ok);
+  if (r.ok) {
+    check(
+      "scan_classes resolves the label folder from the video file",
+      norm(r.result.label_dir),
+      norm(labelDir),
+    );
+  }
+  // The class-list op reads the same folder, so it has to agree.
+  r = await call("load_classes", { image_path: videoDir });
+  checkTrue("load_classes answers for a video dataset", r.ok);
+  if (r.ok) {
+    const counted = (r.result.classes || []).filter((c) => c.count > 0);
+    check("load_classes finds the video's own class", counted.map((c) => c.name), ["person"]);
+  }
+  // The batch export must skip a video document: `find_image_filename`
+  // only accepts image extensions, so `clip_001.mp4` never matches an
+  // image and nothing is exported.
+  const exportDest = path.join(root, "voc-out");
+  r = await call("export_voc_folder", { image_path: videoDir, dest_folder: exportDest });
+  checkTrue("export_voc_folder answers for a video dataset", r.ok);
+  if (r.ok) {
+    check("the batch export skips the video document", r.result.exported_count, 0);
+  }
+
   // ---- the media ops -----------------------------------------------
   r = await call("read_video_info", { path: videoPath });
   checkTrue("read_video_info answers", r.ok);

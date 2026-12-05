@@ -161,6 +161,21 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
   - `class_revision.mbt` — the class rename (`rename_class`): the rewrite lives
     in the backend because a folder-wide rename touches every label file and the
     on-disk schema is the backend's business.
+  - **The label directory of a media folder** is derived by
+    `derive_label_dir_from_media_dir` (`labeler.mbt`): an `Image@X` **or**
+    `Video@X` folder resolves to its sibling `Label@X`, anything else resolves
+    to itself (the flat layout). `derive_label_dir_from_image_dir` is kept as
+    a delegating alias because the module is published — renaming a `pub fn`
+    would break every consumer of `riantr/moonbit_labeler`.
+    **The `Video@` prefix used to be missing**, so a video dataset resolved to
+    its own media folder: no label documents there, so `scan_classes` and
+    `load_classes` fell back to the built-in seed list and the video's own
+    classes never reached the sidebar (every count 0). The two prefixes follow
+    the *same* pairing rule — `video_path_to_label_path` writes into the
+    sibling `Label@X` — so keep them in one function.
+    The batch exporters share this derivation and are unaffected: a video
+    document is still skipped, because `find_image_filename` only accepts
+    image extensions (`clip_001.mp4` never matches an image).
 - `frontend/`              — Vite + vanilla-JS UI. `src/main.js` orchestrates IPC + canvas + state;
   `dist/` is inlined into the exe at `proton_cli package` time.
 - `examples/`              — two consumer packages of THIS module (not separate modules, so

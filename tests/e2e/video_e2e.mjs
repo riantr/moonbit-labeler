@@ -19,6 +19,9 @@
 //  10. a gesture in progress must not survive a frame switch
 //  11. undo must not carry another frame's label onto this one
 //  12. rename the class and check the document on disk again
+//  13. the class list must show the video's own classes -- it is built
+//      from the label directory, which for a video dataset is the
+//      sibling Label@<name> folder
 //
 // What it needs
 // -------------
@@ -968,6 +971,37 @@ await evaluate(`(async () => {
 })()`);
 await forceFrame();
 
+// ---------------------------------------------------------------------------
+// Phase 10 — the class list has to show the video's own classes.
+//
+// The sidebar's class list is built by `scan_classes`, which reads the
+// *label* directory. A video dataset keeps its labels in the sibling
+// `Label@demo/` folder. When the label-dir derivation did not know the
+// `Video@` prefix, the scan read the video folder instead: it holds no
+// label documents at all, so the sidebar fell back to the built-in
+// seed list and the video's own class never appeared.
+//
+// The rename above left "widget" on every frame on disk, so a rescan
+// has to find it -- and count it.
+// ---------------------------------------------------------------------------
+const classList = JSON.parse(await evaluateRead(`(async () => {
+  const { st } = window.__e2e;
+  const item = document.querySelector('[data-action="rescan-classes"]');
+  if (!item) throw new Error("no rescan-classes menu item");
+  item.click();
+  await window.__e2e.sleep(2000);
+  return JSON.stringify({
+    classes: (st.classes || []).map((c) => ({ name: c.name, count: c.count })),
+    sidebar: Array.from(document.querySelectorAll("#class-list li")).map(
+      (li) => li.textContent,
+    ),
+    classCount: document.getElementById("class-count").textContent,
+  });
+})()`));
+await forceFrame();
+console.log("=== the class list of a video dataset ===");
+console.log(JSON.stringify(classList, null, 2));
+
 const report = {
   setup: setupReport,
   geometry: geoReport,
@@ -981,6 +1015,7 @@ const report = {
   draftLeak,
   undoLeak,
   renamed,
+  classList,
   framesForced,
   events: await evaluateRead(`JSON.stringify(window.__e2e.events || [])`),
   timeline: await evaluateRead(`JSON.stringify(window.__e2e.timeline || [])`),
@@ -1159,11 +1194,25 @@ if (!renamed.labelTypes || !renamed.labelTypes.length) {
   problems.push("the current frame still shows the old class: " + JSON.stringify(renamed.labelTypes));
 }
 
+// The class list is built from the label directory, so a video dataset
+// has to show the video's own class -- counted from the document on
+// disk, not from the built-in seed list.
+const widget = (classList.classes || []).find((c) => c.name === "widget");
+if (!widget) {
+  problems.push("the class list does not carry the video's own class: " +
+    JSON.stringify((classList.classes || []).map((c) => c.name)));
+} else if (!(widget.count > 0)) {
+  problems.push("the video's class is in the list but its count is 0: " + JSON.stringify(widget));
+}
+if (!(classList.sidebar || []).some((t) => t.includes("widget"))) {
+  problems.push("the sidebar does not render the video's class: " + JSON.stringify(classList.sidebar));
+}
+
 if (problems.length) {
   console.log("\nPROBLEMS:");
   for (const p of problems) console.log("  - " + p);
   process.exit(1);
 }
-console.log("\nPASS: the Proton app labelled a real video frame, the next frame stayed empty, the zoom survived the frame step, the copy landed on disk, all four primitives work on a video frame, a gesture in progress does not survive a frame switch and undo does not carry another frame's label onto this one.");
+console.log("\nPASS: the Proton app labelled a real video frame, the next frame stayed empty, the zoom survived the frame step, the copy landed on disk, all four primitives work on a video frame, a gesture in progress does not survive a frame switch, undo does not carry another frame's label onto this one, and the class list shows the video's own classes.");
 ws.close();
 process.exit(0);

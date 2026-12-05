@@ -367,6 +367,81 @@ test "component: derive_label_dir_from_image_dir treats Image@-less deep tree as
 }
 
 // ---------------------------------------------------------------------------
+// Component: derive_label_dir_from_media_dir — the Video@ prefix
+//
+// A video dataset pairs `Video@<name>/` with `Label@<name>/`, exactly
+// like an image dataset pairs `Image@<name>/` with `Label@<name>/`:
+// `video_path_to_label_path` writes the per-frame annotation sets into
+// the sibling `Label@<name>` folder.
+//
+// The label-dir derivation used to understand only the `Image@`
+// prefix, so a video dataset resolved to its own media folder — a
+// folder that holds no label documents at all. The class sidebar then
+// fell back to the built-in seed list with every count at 0, and the
+// video's own classes never appeared.
+//
+// These tests pin the mapping for both media kinds, and the FS-level
+// behaviour is pinned by the `scan_classes` test below.
+// ---------------------------------------------------------------------------
+
+///|
+test "component: derive_label_dir_from_media_dir maps Video@X/ to Label@X/" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:/datasets/Video@demo")
+  assert_eq(got, "D:/datasets/Label@demo")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir maps Image@X/ to Label@X/" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:/datasets/Image@CARS")
+  assert_eq(got, "D:/datasets/Label@CARS")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir handles Video@X at FS root" {
+  // No leading parent — the result must not have a leading separator.
+  let got = @labeler.derive_label_dir_from_media_dir("Video@demo")
+  assert_eq(got, "Label@demo")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir accepts Windows backslash separator" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:\\datasets\\Video@demo")
+  assert_eq(got, "D:\\datasets\\Label@demo")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir preserves dot in Video@<rest> leaf" {
+  // CARS-style dataset names with dots in the leaf must round-trip
+  // verbatim — only the leading `Video@` is stripped.
+  let got = @labeler.derive_label_dir_from_media_dir(
+    "D:/data/Video@CARS.Part.01",
+  )
+  assert_eq(got, "D:/data/Label@CARS.Part.01")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir keeps a bare Video@ as in-folder" {
+  // `Video@` with an empty <rest> is not a dataset folder — the same
+  // rule a bare `Image@` follows.
+  let got = @labeler.derive_label_dir_from_media_dir("D:/data/Video@")
+  assert_eq(got, "D:/data/Video@")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir keeps in-folder as-is" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:/data/clips")
+  assert_eq(got, "D:/data/clips")
+}
+
+///|
+test "component: derive_label_dir_from_image_dir resolves Video@X too" {
+  // The published name is kept for API compatibility — it must not
+  // answer differently from the media-dir helper.
+  let got = @labeler.derive_label_dir_from_image_dir("D:/datasets/Video@demo")
+  assert_eq(got, "D:/datasets/Label@demo")
+}
+
+// ---------------------------------------------------------------------------
 // Component: parse_label / serialize_label IPC ops
 //
 // These two ops used to be missing from the bridge's op surface — the
@@ -588,6 +663,93 @@ async test "component: dispatch_op write_label raises 'cannot create label direc
     }
   }
   rm_rf(root)
+}
+
+// ---------------------------------------------------------------------------
+// Component: scan_classes over a Video@X / Label@X dataset
+//
+// The class sidebar is built from `scan_classes`. For a video dataset
+// the scan has to read the sibling `Label@<name>` folder — that is
+// where `write_video_label` puts the per-frame annotation sets. When
+// the label-dir derivation did not know the `Video@` prefix, the scan
+// read the *video* folder instead: no label documents there, so the
+// reply was the built-in seed list with every count at 0 and the
+// video's own classes never reached the UI.
+//
+// This test drives the op the frontend actually calls, over a real
+// `Video@demo` / `Label@demo` tree on disk.
+// ---------------------------------------------------------------------------
+
+///|
+async test "component: scan_classes finds the classes of a Video@X dataset" {
+  let root = "_build/scan_classes_video_test"
+  rm_rf(root)
+  let video_dir = root + "/Video@demo"
+  let label_dir = root + "/Label@demo"
+  @fs.mkdir(video_dir, recursive=true) catch {
+    e => fail("test setup: mkdir video_dir failed: " + e.to_string())
+  }
+  @fs.mkdir(label_dir, recursive=true) catch {
+    e => fail("test setup: mkdir label_dir failed: " + e.to_string())
+  }
+  // The label document of a video: the classes live inside a per-frame
+  // set, which is the shape `write_video_label` produces.
+  @fs.write_text(
+    label_dir + "/clip_001.json",
+    "{\"img_name\":\"clip_001.mp4\",\"infos\":[],\"bindings\":[]," +
+    "\"frame_labels\":[{\"frames\":[12],\"infos\":[" +
+    "{\"id\":\"obj_a\",\"shape\":\"rect\",\"type\":\"widget\",\"points\":[[0,0],[10,10]]}," +
+    "{\"id\":\"obj_b\",\"shape\":\"keypoint\",\"type\":\"gadget\",\"points\":[[5,5]]}" +
+    "],\"bindings\":[]}]}",
+    create_mode=@fs.CreateOrTruncate,
+  ) catch {
+    e => fail("test setup: write label failed: " + e.to_string())
+  }
+  // The scan runs on the *folder* the user picked — the video folder.
+  let reply = @labeler.dispatch_op("scan_classes", { "image_path": video_dir }) catch {
+    e => fail("scan_classes raised: " + e.to_string())
+  }
+  // The reported folder must be the label folder, not the video folder.
+  let reported_dir = match reply {
+    { "label_dir": String(s), "classes": Array(arr), .. } => {
+      // Both classes of the per-frame set must be counted, and counted
+      // once each.
+      assert_eq(class_count_of(arr, "widget"), 1)
+      assert_eq(class_count_of(arr, "gadget"), 1)
+      s
+    }
+    _ => fail("scan_classes reply shape wrong: " + reply.stringify())
+  }
+  assert_eq(reported_dir, label_dir)
+  // The same op, asked about the *video file* rather than its folder,
+  // must resolve to the same label folder.
+  let file_reply = @labeler.dispatch_op("scan_classes", {
+    "image_path": video_dir + "/clip_001.mp4",
+  }) catch {
+    e => fail("scan_classes raised: " + e.to_string())
+  }
+  let file_dir = match file_reply {
+    { "label_dir": String(s), .. } => s
+    _ => fail("scan_classes reply shape wrong: " + file_reply.stringify())
+  }
+  assert_eq(file_dir, label_dir)
+  rm_rf(root)
+}
+
+///|
+/// The count the class scan reports for one class name, or -1 when the
+/// class is not in the list at all.
+fn class_count_of(classes : Array[Json], name : String) -> Int32 {
+  for entry in classes {
+    match entry {
+      { "name": String(n), "count": Number(c, ..), .. } =>
+        if n == name {
+          return c.to_int()
+        }
+      _ => ()
+    }
+  }
+  -1
 }
 
 // ---------------------------------------------------------------------------

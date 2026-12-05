@@ -279,11 +279,35 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
 
 这是刻意的取舍：否则就点不中绑定线、无法选中/删除已有的绑定了。
 
+### 8.5 类别列表来自标签目录
+
+侧边栏的类别列表是 `scan_classes` 扫出来的：它读**标签目录**里的 `.json`，
+数出每个 `"type"` 出现的次数。视频数据集的标签在 `Label@<name>/`
+（`video_path_to_label_path` 写在那里），所以扫描必须认得 `Video@` 这个前缀：
+
+| 媒体目录 | 扫描的目录 |
+|---|---|
+| `Image@X/`   | `Label@X/` |
+| `Video@X/`   | `Label@X/` |
+| 其它（扁平布局） | 它自己 |
+
+早先只有 `Image@` 被认得，于是视频数据集解析成了**视频目录本身**——那里面
+一个标签文档都没有。结果是：类别列表退回内置的种子列表，视频自己的类别
+一个都不出现，每个计数都是 0。用户只能靠手打类别名来标注。
+
+同一个目录推导也被 `load_classes`（载入类别列表）和两个批量导出用。
+导出的行为不变：视频文档仍然被跳过，因为 `find_image_filename` 只认图片
+扩展名，`clip_001.mp4` 永远配不上图片——`exported_count` 依然是 0。
+
 ## 9. 测试
 
 - `extensions/labeler/video_label_test.mbt` —— 帧隔离、合并语义、旧扁平格式兼容、
   `frame_labels` 在归一化后存活、悬空 binding 被丢弃（15 个）。
 - `extensions/labeler/video_op_test.mbt` —— dispatcher 公布了这些 op。
+- `component_blackbox_test.mbt` —— 标签目录的推导（`derive_label_dir_from_media_dir`）：
+  `Image@X` 与 `Video@X` 都映射到 `Label@X`，扁平布局保持原样；还有一个
+  真正落盘的用例，跑 `scan_classes` 扫一个 `Video@demo` / `Label@demo`
+  目录树，断言它把视频自己用的类别数出来、并且报的是标签目录。
 - `tests/stdio/video_stdio_blackbox.test.mjs` —— 通过真实 `--stdio` 桥跑完整链路：
   逐帧隔离、`annotated_frames`、磁盘上的 `frame_labels` 形状。CI 装了 ffmpeg，
   因此带 `--expect-ffmpeg` 参数运行，会额外断言抽帧成功。
@@ -302,7 +326,9 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
   `frame_labels` → **第 12 帧上画多边形、关键点和绑定（另外三种图元，
   视频帧就是一份标注文档，不能只有矩形能用）** → **未完成的手势不能跟着切帧
   跑过去** → 重命名类别必须改到**每一帧**，且当前帧要重新读回（否则下一次
-  autosave 会把旧类别名写回去）。它需要打包好的应用与 ffmpeg，因此**不进 CI**，
+  autosave 会把旧类别名写回去）→ **类别列表必须显示视频自己的类别**
+  （它扫的是标签目录，视频数据集的标签目录是 `Label@<name>`）。
+  它需要打包好的应用与 ffmpeg，因此**不进 CI**，
   按文件头的说明在本地跑。
   脚本会**自己等应用起来**：先轮询 DevTools 端点、再挑中真正的应用页面
   （`https://proton.localhost/index.html`，而不是临时的 `about:blank`），

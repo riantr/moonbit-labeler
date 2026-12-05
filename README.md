@@ -259,6 +259,16 @@ Image@CARS.Part.01/1800007_0.jpg
 Label@CARS.Part.01/1800007_0.json
 ```
 
+A video dataset pairs the same way, with `Video@` in place of `Image@`:
+
+```
+Video@demo/clip_001.mp4
+Label@demo/clip_001.json
+```
+
+Both prefixes resolve to the same sibling `Label@<dataset>` folder — that is
+where the labeler writes, and where the class scan reads the classes from.
+
 The JSON has the shape:
 
 ```json
@@ -504,7 +514,7 @@ in `extensions/labeler/extension.mbt` and bound to `op_*` handlers in
 | `decode_image` / `resize_image` | frontend → backend | Backend-side image decode / resize (shared `riantr/moonbit_image@0.3.14`) |
 | `read_text` / `write_text` | frontend → backend | Read / write a UTF-8 text file |
 | `read_label` / `write_label` | frontend → backend | Read / write the on-disk label JSON for a given image path |
-| `scan_classes` / `save_classes` / `load_classes` / `load_classes_from_file` | frontend → backend | Manage the curated class list (TXT or JSON, by file path or by Image/Label dir scan) |
+| `scan_classes` / `save_classes` / `load_classes` / `load_classes_from_file` | frontend → backend | Manage the curated class list (TXT or JSON, by file path or by dir scan — an `Image@X` or `Video@X` folder resolves to its sibling `Label@X`) |
 | `rename_class` | frontend → backend | Rename a class across the annotations that use it — `scope` is `current` (one label document) or `folder` (every label document of the dataset), `apply: false` previews the counts |
 | `parse_label` / `serialize_label` | frontend → backend | Round-trip a label JSON through the shared normalizer (handles legacy + modern schema) |
 | `list_videos` / `read_video_info` / `read_video_frame` | frontend → backend | Video enumeration + per-frame decode (via `ffprobe / ffmpeg`) |

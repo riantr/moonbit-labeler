@@ -980,55 +980,88 @@ fn split_stem_ext(basename : String) -> (String, String) {
 }
 
 ///|
-/// Resolve the label directory for the `scan_classes` op.
-/// Pure: given an image directory, return the label directory to scan
-/// for `.json` label files. The two conventions:
+/// Resolve the label directory of a media directory.
 ///
-///   `Image@<rest>/...`     →  `<parent>/Label@<rest>/`     (sibling dir)
-///   `anything_else/...`    →  `anything_else/`            (in-folder)
+/// Pure: given a directory that holds images or videos, return the
+/// directory to scan for `.json` label files. The two conventions:
 ///
-/// The in-folder branch is the explicit fallback for photo directories
-/// that don't follow the dataset-style `Image@<name>` / `Label@<name>`
-/// pairing — the labeler writes `<basename>.json` next to the image
-/// (see `image_path_to_label_path`), so the export must read from the
+///   `Image@<rest>/` or `Video@<rest>/`  →  `<parent>/Label@<rest>/`
+///   `anything_else/`                   →  `anything_else/`
+///
+/// A video dataset follows the *same* pairing as an image dataset:
+/// `video_path_to_label_path` writes `<stem>.json` into the sibling
+/// `Label@<rest>/`. So the class scan has to look there too. When the
+/// `Video@` prefix was not understood, a video dataset resolved to its
+/// own media folder — a folder that holds no label documents at all.
+/// The class sidebar then fell back to the built-in seed list, the
+/// video's own classes never appeared, and every count stayed at 0.
+///
+/// The in-folder branch is the explicit fallback for directories that
+/// don't follow the dataset-style `Image@<name>` / `Label@<name>`
+/// pairing — the labeler writes `<basename>.json` next to the media
+/// (see `image_path_to_label_path`), so the scan must read from the
 /// same folder.
 ///
-/// Exposed as `pub fn` so the blackbox suite can lock both branches
+/// Exposed as `pub fn` so the blackbox suite can lock every branch
 /// without any filesystem setup. The async FS wrapper
-/// `derive_label_dir_for_scan` is the only entry point the export ops
-/// call; this pure helper is the actual contract.
-pub fn derive_label_dir_from_image_dir(image_dir : String) -> String {
-  let (parent, leaf) = split_dir_name(image_dir)
-  if leaf.has_prefix("Image@") && leaf.length() > 6 {
-    let rest = leaf[6:].to_owned()
-    let sep = if image_dir.contains("\\") { "\\" } else { "/" }
-    if parent == "" {
-      "Label@" + rest
-    } else {
-      parent + sep + "Label@" + rest
-    }
+/// `derive_label_dir_for_scan` is the only entry point the scan and
+/// export ops call; this pure helper is the actual contract.
+pub fn derive_label_dir_from_media_dir(media_dir : String) -> String {
+  let (parent, leaf) = split_dir_name(media_dir)
+  // Both dataset prefixes map to the same label folder — only the
+  // prefix that tells the two media kinds apart differs. A bare
+  // `Image@` / `Video@` (empty `<rest>`) is not a dataset folder, so
+  // it falls through to the in-folder branch.
+  let rest = if leaf.has_prefix("Image@") && leaf.length() > 6 {
+    Some(leaf[6:].to_owned())
+  } else if leaf.has_prefix("Video@") && leaf.length() > 6 {
+    Some(leaf[6:].to_owned())
   } else {
-    // In-folder: labels live next to the image dir itself. This
-    // branch is what was broken in the old `derive_label_dir_for_scan`
-    // — when the export ops passed a dir path, the old code fell
-    // through to `image_path_to_label_path` which re-interpreted the
-    // directory as a file and returned the **parent** of the image
-    // dir as the label dir. The export then silently found no
-    // labels and reported `exported_count: 0`.
-    image_dir
+    None
+  }
+  match rest {
+    Some(r) => {
+      let sep = if media_dir.contains("\\") { "\\" } else { "/" }
+      if parent == "" {
+        "Label@" + r
+      } else {
+        parent + sep + "Label@" + r
+      }
+    }
+    None =>
+      // In-folder: labels live next to the media dir itself. This
+      // branch is what was broken in the old `derive_label_dir_for_scan`
+      // — when the export ops passed a dir path, the old code fell
+      // through to `image_path_to_label_path` which re-interpreted the
+      // directory as a file and returned the **parent** of the image
+      // dir as the label dir. The export then silently found no
+      // labels and reported `exported_count: 0`.
+      media_dir
   }
 }
 
 ///|
-/// Accepts either a directory path (`D:/x/Image@Foo`) or a file path
-/// (`D:/x/Image@Foo/1800003_0.jpg`). Returns the sibling `Label@Foo`
+/// The image-side name of `derive_label_dir_from_media_dir`.
+///
+/// Kept because the module is published: renaming a `pub fn` would
+/// break every consumer of `riantr/moonbit_labeler`. It handles the
+/// `Video@` prefix as well — both media kinds follow the same folder
+/// pairing.
+pub fn derive_label_dir_from_image_dir(image_dir : String) -> String {
+  derive_label_dir_from_media_dir(image_dir)
+}
+
+///|
+/// Accepts either a directory path (`D:/x/Image@Foo`, `D:/x/Video@Foo`)
+/// or a file path (`D:/x/Image@Foo/1800003_0.jpg`,
+/// `D:/x/Video@Foo/clip_001.mp4`). Returns the sibling `Label@Foo`
 /// directory, or the in-folder path if the dir doesn't follow the
-/// `Image@<rest>` convention, or "" if neither an image dir nor a
-/// containing file path can be located.
+/// `Image@<rest>` / `Video@<rest>` convention, or "" if neither a
+/// media dir nor a containing file path can be located.
 async fn derive_label_dir_for_scan(p : String) -> String {
   // Case 1: p is an existing directory.
   if @fs.exists(p) && @fs.kind(p) == @fs.Directory {
-    return derive_label_dir_from_image_dir(p)
+    return derive_label_dir_from_media_dir(p)
   }
   // Case 2: p is (or claims to be) a file path — resolve to its
   // parent dir, then run the same pure derivation.
@@ -1037,7 +1070,7 @@ async fn derive_label_dir_for_scan(p : String) -> String {
     return ""
   }
   if @fs.exists(parent) && @fs.kind(parent) == @fs.Directory {
-    return derive_label_dir_from_image_dir(parent)
+    return derive_label_dir_from_media_dir(parent)
   }
   ""
 }
@@ -1236,7 +1269,8 @@ async fn op_write_label(req : WriteLabelRequest) -> WriteLabelReply {
 async fn op_scan_classes(req : ScanClassesRequest) -> ScanClassesReply {
   // image_path can be either a directory (e.g. `D:/x/Image@Foo`) or a file
   // (e.g. `D:/x/Image@Foo/1800003_0.jpg`). Handle both: if it's a directory
-  // whose name starts with `Image@`, swap it for the sibling `Label@<rest>`.
+  // whose name starts with `Image@` or `Video@`, swap it for the sibling
+  // `Label@<rest>`.
   let label_dir = match req.image_path {
     Some(p) if p.length() > 0 => derive_label_dir_for_scan(p)
     _ => ""
