@@ -241,7 +241,8 @@ candidate. Do not float the pin without re-measuring the whole pipeline.
 **What does work under 1.0:** our own source. The tree compiles clean under
 *both* toolchains — measured on 1.0.0-rc1 and on 0.10.22+124d61d05 with
 Proton 0.11.1: `moon fmt --check` exit 0, `moon check --target native` exit 0
-(0 errors, 103 warnings under both), `moon test` **87/87**. Proton 0.11.1 is
+(0 errors, 103 warnings under both — and 103 is also the 0.10.1 baseline, so
+the bump adds no new diagnostics), `moon test` **87/87**. Proton 0.11.1 is
 source-compatible with both stds.
 
 **How to reproduce the pinned toolchain locally** (moonup keeps several
@@ -337,6 +338,12 @@ Root `platforms` is a new 0.11.x feature; the allowed keys are
 `macos` / `windows` / `linux`, and each may override `backend`, `frontend`
 and `package`. **Do not go back to the 0.10.x string form** — `proton_cli
 0.10.1` would accept it and `proton_cli 0.11.1` will not.
+
+**Verified end to end on Windows:** `proton_cli dev` picks the override up
+and prints `Starting frontend: {"program":"cmd","args":["/d","/c","npm run
+dev -- --host 127.0.0.1 --strictPort"]}`, and Vite comes up with the flags
+intact (`VITE v7.3.6 ready in 506 ms`, `Local: http://127.0.0.1:5173/`).
+Nothing is left listening on 5173 after the run is stopped.
 
 The 0.11.1 packager stages the same layout as 0.10.1: the entry HTML lands
 in `<exe dir>/Resources/frontend/dist/index.html` and `libcef.dll` beside the
