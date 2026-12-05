@@ -62,7 +62,7 @@ moon add riantr/moonbit_labeler@0.2.19
   mooncakes binary package and is installed with:
 
   ```sh
-  moon install moonbit-community/proton_cli@0.10.1
+  moon install moonbit-community/proton_cli@0.11.1
   ```
 
   which drops it in `~/.moon/bin`. **Pin the version to the one in
@@ -70,14 +70,14 @@ moon add riantr/moonbit_labeler@0.2.19
   an unpinned install floats to the newest release and silently drifts
   out of lockstep. See <https://github.com/moonbit-community/proton>.
 
-  The CLI is built from source by `moon install`, and the version that
-  matches Proton 0.10.1 does **not** build under MoonBit 1.0.0-rc1 — the
-  1.0 stdlib no longer exports `CancellationHandler` from
-  `moonbitlang/core/async/process`, so the install fails with
-  `Error [4021] Value CancellationHandler not found in package 'process'`
-  (the API moved to `@process.graceful_cancel` / `@process.hard_cancel`).
-  **Use MoonBit 0.10.22 for this step**; nothing else in the workflow
-  depends on it.
+  The lockstep rule extends to the **project-config schema**: Proton 0.11.x
+  reads `frontend.before_dev` as `{ "program": ..., "args": [...] }` and
+  rejects the 0.10.x shell-string form at parse time, so
+  `proton.project.json` and the pinned CLI must move together.
+
+  The CLI is built from source by `moon install`, so run that step on the
+  pinned toolchain. **Use MoonBit 0.10.22 for this step**; nothing else in
+  the workflow depends on it.
 - **PowerShell 5.1** on PATH (Windows-only; the native folder picker
   spawns `powershell.exe -NoProfile -NonInteractive -EncodedCommand`)
 - ~850 MB of disk for the first CEF download (`proton_cli setup`)
@@ -98,7 +98,7 @@ VOC/YOLO/COCO exporters — is plain MoonBit over `@fs` and `@json`.
 
 ```sh
 # From the project root:
-moon install moonbit-community/proton_cli@0.10.1  # the CLI itself (needs moon 0.10.22)
+moon install moonbit-community/proton_cli@0.11.1  # the CLI itself (needs moon 0.10.22)
 moon update                                     # refresh the registry index
 proton_cli setup                                 # download the CEF runtime
 cd frontend && npm install && cd ..             # Vite + frontend deps
@@ -206,7 +206,7 @@ in the system directory.
 ├── extensions/labeler/             # 27 IPC ops + label/VOC/YOLO/COCO pipeline
 ├── frontend/                       # Vite + vanilla-JS UI (built into the exe at pack time)
 ├── scripts/make_zip.py             # builds the portable zip (a real, deflated ZIP)
-├── moon.mod                        # deps: proton@0.10.1, proton_contract@0.10.1, moonbit_image@0.3.14 (async comes from the builtin moonbitlang/core)
+├── moon.mod                        # deps: proton@0.11.1, proton_contract@0.11.1, moonbit_image@0.3.14 (async comes from the builtin moonbitlang/core)
 ├── proton.project.json             # identifier, frontend, package (output dir, formats, version)
 └── AGENTS.md                       # setup + commands + smoke-test recipe (read first)
 ```

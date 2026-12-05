@@ -2,7 +2,7 @@
 
 Image & video annotation desktop app on a MoonBit + Proton native stack. One JSON file per
 image/video, 4 annotation primitives (rect / polygon / keypoint / binding), Pascal VOC + YOLO +
-COCO export, CEF shell via Proton 0.10.1, plus an optional headless `--stdio` JSON-RPC bridge for
+COCO export, CEF shell via Proton 0.11.1, plus an optional headless `--stdio` JSON-RPC bridge for
 non-CEF GUIs.
 
 **Domain-independent.** The primitives, class system, on-disk format, and exporters assume nothing
@@ -16,10 +16,12 @@ Video-mode details: see [doc/VIDEO_LABELING.md](doc/VIDEO_LABELING.md).
 
 - One-time CEF download into `~/.proton/store/` (measured ~850 MB per platform on Windows
   0.3.4): `proton_cli setup`. The CLI itself is a mooncakes binary package —
-  `moon install moonbit-community/proton_cli@0.10.1`, pinned to the proton version in
+  `moon install moonbit-community/proton_cli@0.11.1`, pinned to the proton version in
   `moon.mod` (Proton modules are lockstep-versioned).
-  **That install must run on MoonBit 0.10.x, not on 1.0** — see
-  "Toolchain pinning (2026-11-28)" below; 1.0.0-rc1 cannot build the CLI.
+  **Run that install on the pinned toolchain (MoonBit 0.10.22), not on "latest"** — see
+  "Toolchain pinning (2026-11-28)" below. 0.11.1 no longer has the `CancellationHandler`
+  breakage that stopped 0.10.1 from building on 1.0, so the pin is now a reproducibility
+  choice rather than a hard wall, but 1.0.0-rc1 is still a release candidate.
   **The command is `proton_cli setup`, not `proton_cli cef setup`.** The `cef`
   subcommand used to carry a `setup` action (0.3.4 had `cef setup` /
   `cef requirements`); from 0.5.x onwards `cef` only answers `requirements`, and the
@@ -139,7 +141,7 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
 
 - `app/`                   — runnable entry. `main.mbt` routes to one of two modes:
   - CEF/Proton (default): `@proton.asset(...).identifier(...).capability(...).run_or_abort()` —
-    the 0.10.1 `App` builder API that loads `frontend/dist/index.html` into a CEF webview.
+    the 0.11.1 `App` builder API that loads `frontend/dist/index.html` into a CEF webview.
     **`asset`, not `file`**: an asset entry resolves against the resource dir
     (`<exe dir>/Resources`), a file entry against the cwd — see the upstream-bug
     note above.
@@ -190,13 +192,15 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
   not a bare `moon build` output (the app links against libcef even in
   `--stdio` mode).
 - `target/proton-dist/`    — packaged exe + zip (gitignored).
-- `proton.project.json`    — 0.10.1 canonical app config: identifier, backend package path,
+- `proton.project.json`    — 0.11.x canonical app config: identifier, backend package path,
   frontend dev/build commands, product name + version + output dir + formats.
   (The 0.1.12 `moon.proton` was removed in the 0.2.5 migration; the 0.2.5 → 0.3.3
   migration kept the same `proton.project.json` schema, as did 0.4.0, 0.9.0 and
-  0.10.1.)
-- `moon.mod`               — `riantr/moonbit_labeler` v0.2.19, depends on `moonbit-community/proton@0.10.1`,
-  `proton_contract@0.10.1`, and `riantr/moonbit_image@0.3.14`.
+  0.10.1. **0.11.x changed one field: `frontend.before_dev` is now an object
+  `{ "program": ..., "args": [...] }` instead of a shell string** — see
+  "Proton 0.11.1 (2026-12-05)" below.)
+- `moon.mod`               — `riantr/moonbit_labeler` v0.2.19, depends on `moonbit-community/proton@0.11.1`,
+  `proton_contract@0.11.1`, and `riantr/moonbit_image@0.3.14`.
   The async runtime is **not** a declared dependency any more: it comes from the
   toolchain's builtin `moonbitlang/core` module, so `moonbitlang/core/async` is
   imported without any `moon.mod` entry (same as `moonbitlang/core/json`).
@@ -205,35 +209,40 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
   `extensions/image/` was removed in commit b6dd1b1; do not reintroduce it without first
   re-reading the deletion rationale in that commit's message.
 
-## Toolchain pinning (2026-11-28) — the 1.0 / Proton 0.10.1 situation
+## Toolchain pinning (2026-11-28, revised 2026-12-05) — the 1.0 / Proton situation
 
 **The CI toolchain is pinned to `0.10.22+124d61d05`, deliberately, and it is not
 the newest one.** All three workflows set `MOONBIT_INSTALL_VERSION`, because
 both moon install scripts default to `latest` and `latest` is now MoonBit
 **1.0.0-rc1**.
 
-**Why 1.0 cannot be used for the whole pipeline:** `proton_cli` is installed
-by `moon install`, which *builds it from source*, and no published
-`proton_cli` builds against the 1.0 stdlib:
+**Why the pin existed:** `proton_cli` is installed by `moon install`, which
+*builds it from source*, and the published CLIs of that era did not build
+against the 1.0 stdlib:
 
 | CLI version | Result under 1.0.0-rc1 |
 |---|---|
-| `0.10.1` (newest) | 3 errors — `Error [4021] Value CancellationHandler not found in package 'process'` at `proton_cli` lines 535 / 546 (`@process.CancellationHandler(async fn(pid) { ... })`) |
+| `0.10.1` | 3 errors — `Error [4021] Value CancellationHandler not found in package 'process'` at `proton_cli` lines 535 / 546 (`@process.CancellationHandler(async fn(pid) { ... })`) |
 | `0.9.0` | 2 errors — `proton_cefsetup`'s `read_into` (FixedArray vs MutArrayView) and `proton_package`'s `read_exactly_at`, both gone from the 1.0 stdlib |
+| `0.11.1` | **builds** — its sources no longer reference `CancellationHandler` at all (grep over the package: zero hits). Measured under the pinned toolchain: `moon install moonbit-community/proton_cli@0.11.1` exits 0. |
 
-The root cause is one stdlib change: in 1.0, `moonbitlang/core/async/process`
-declares `struct CancellationHandler(async (Int32) -> Unit)` — **no longer
+The root cause of the 1.0 breakage was one stdlib change: in 1.0,
+`moonbitlang/core/async/process` declares
+`struct CancellationHandler(async (Int32) -> Unit)` — **no longer
 exported** — and the API moved to `pub fn graceful_cancel(...)` /
 `pub fn hard_cancel()`. In 0.10.22 the same declaration is
-`pub(all) struct CancellationHandler(...)`, which is what `proton_cli` needs.
+`pub(all) struct CancellationHandler(...)`, which is what `proton_cli` needed.
+
+**The pin therefore stays at 0.10.22 even though 0.11.1 could be built under
+1.0.** It is now a *reproducibility* choice rather than a hard wall: 0.10.22 is
+the toolchain this tree is verified against, and 1.0.0-rc1 is still a release
+candidate. Do not float the pin without re-measuring the whole pipeline.
 
 **What does work under 1.0:** our own source. The tree compiles clean under
-*both* toolchains — measured on 1.0.0-rc1 and on 0.10.22+124d61d05:
-`moon fmt --check` exit 0, `moon check --target native` exit 0,
-`moon test` **87/87**. Proton 0.10.1 itself is source-compatible with both
-stds (the 0.9.0 → 0.10.1 bump was exactly what fixed 1.0: proton 0.9.0's
-`updater/http_fetch.mbt` used the pre-1.0 `async/http` API, and 1.0 changed
-`MessageBody` / `ClientConnection`).
+*both* toolchains — measured on 1.0.0-rc1 and on 0.10.22+124d61d05 with
+Proton 0.11.1: `moon fmt --check` exit 0, `moon check --target native` exit 0
+(0 errors, 103 warnings under both), `moon test` **87/87**. Proton 0.11.1 is
+source-compatible with both stds.
 
 **How to reproduce the pinned toolchain locally** (moonup keeps several
 side by side):
@@ -241,7 +250,7 @@ side by side):
 ```powershell
 moonup list                                   # installed toolchains
 moonup run 0.10.22+124d61d05 moon --version   # run one command with it
-moonup run 0.10.22+124d61d05 moon install moonbit-community/proton_cli@0.10.1
+moonup run 0.10.22+124d61d05 moon install moonbit-community/proton_cli@0.11.1
 ```
 
 The toolchain is downloadable by version too, which is what CI uses:
@@ -276,6 +285,65 @@ a toolchain constraint, not just a version pin.** When the toolchain moves,
 each of them has to be re-checked against the new stdlib — `proton_cli`,
 `LunaPack`, and anything added later.
 
+## Proton 0.11.1 (2026-12-05) — the config-schema break
+
+Proton 0.11.1 (published 2026-12-03) is source-compatible with our tree —
+**no `.mbt` change was needed**: `moon check --target native` exits 0 with
+0 errors under both toolchains, and `moon test` stays 87/87. What *did*
+change is the **project config schema**, and it is not backward compatible.
+
+**`frontend.before_dev` is now an object, not a shell string.** In 0.10.x
+`proton_config.FrontendConfig` had `before_dev : String?`; in 0.11.1 it is
+`before_dev : DevCommand?` where `DevCommand` is
+`{ program : String, args : Array[String] }`. The decoder *rejects* the old
+form outright, at config-parse time:
+
+```
+invalid proton package config …\proton.project.json: frontend.before_dev
+must be an object with program and args; migrate the shell command to an
+executable and an argument array
+```
+
+The failure is **not** limited to `proton_cli dev` — every command that
+loads the project config trips it, including `proton_cli package`. So the
+config and the CLI have to move together, and there is no config that
+satisfies both 0.10.x and 0.11.x. `frontend.before_build` did **not**
+change: it is still a shell string, still run through the platform shell
+(`cmd /d /c` on Windows, `sh -c` elsewhere, via `project.shell_command`).
+
+**`before_dev` lost the shell, and that matters on Windows.** 0.11.1 spawns
+the dev command *directly* with argv (no `cmd /c`), and MoonBit's process
+spawn on Windows resolves neither a bare `npm` nor an explicit `npm.cmd` —
+both fail with "The system cannot find the file specified" (measured with a
+throwaway MoonBit program calling `@process.run`; `cmd /d /c "npm --version"`
+succeeds in the same probe). The project config therefore carries a
+**Windows platform override**, which 0.11.x merges field-wise over the root
+config:
+
+```json
+"frontend": {
+  "before_dev": { "program": "npm", "args": ["run", "dev", "--", "--host", "127.0.0.1", "--strictPort"] }
+},
+"platforms": {
+  "windows": {
+    "frontend": {
+      "before_dev": { "program": "cmd", "args": ["/d", "/c", "npm run dev -- --host 127.0.0.1 --strictPort"] }
+    }
+  }
+}
+```
+
+Root `platforms` is a new 0.11.x feature; the allowed keys are
+`macos` / `windows` / `linux`, and each may override `backend`, `frontend`
+and `package`. **Do not go back to the 0.10.x string form** — `proton_cli
+0.10.1` would accept it and `proton_cli 0.11.1` will not.
+
+The 0.11.1 packager stages the same layout as 0.10.1: the entry HTML lands
+in `<exe dir>/Resources/frontend/dist/index.html` and `libcef.dll` beside the
+exe, so `app/main.mbt`'s `@proton.asset(...)` entry still resolves against
+the resource directory (see the upstream-bug note above). Measured on the
+0.11.1 package: 244 files, 196,231,821 B zipped.
+
 ## Dependency / toolchain notes (2026-11-12)
 
 The `moonbitlang/async` → `moonbitlang/core/async` swap, the Proton
@@ -284,23 +352,24 @@ together with a moon toolchain move (0.1.20261012 → 0.1.20261104). The
 following are the non-obvious facts; each one cost a compile cycle to
 learn.
 
-- **Re-checked 2026-11-29: Proton is already at the newest published
-  version, 0.10.1 — there is nothing to upgrade.** Six surfaces agree, and
-  the check is worth repeating because "latest" moves: (1) `moon update`
-  (registry index refreshed) then `moon view moonbit-community/proton`
-  reports `Latest: 0.10.1`, published 2026-11-25, 33 versions; (2) `moon
-  view --versions` lists 0.10.1 at the top; (3) `moon tree` resolves every
-  Proton package (`proton`, `proton_config`, `proton_ffi`, `proton_rsa`,
-  `proton_pki`, `proton_updater`, `proton_contract`) at 0.10.1; (4) the
-  installed `proton_cli` reports 0.10.1; (5) upstream's default branch HEAD
-  is `b435360 chore(release): prepare Proton 0.10.1`, with no release after
-  it and no tags or GitHub releases at all; (6) `moonbit-community/proton_cli`
-  also reports 0.10.1. The pin therefore stays, and so does the toolchain
-  pin: 0.10.1 is still the newest `proton_cli`, and it still does not build
-  against the 1.0 stdlib (the `CancellationHandler` breakage below).
+- **Re-checked 2026-12-05: Proton is at 0.11.1, and the tree now runs on it.**
+  Six surfaces agree, and the check is worth repeating because "latest"
+  moves: (1) `moon view moonbit-community/proton` reports `Latest: 0.11.1`,
+  published 2026-12-03, 35 versions; (2) `moon view --versions` lists
+  0.11.1, 0.11.0, 0.10.1, 0.10.0 at the top — 0.11.x is new since the
+  2026-11-29 check that found 0.10.1; (3) `moon view
+  moonbit-community/proton_cli` reports `Latest: 0.11.1` too;
+  (4) `moon tree` resolves every Proton package (`proton`,
+  `proton_config`, `proton_ffi`, `proton_rsa`, `proton_pki`,
+  `proton_updater`, `proton_contract`) at 0.11.1; (5) the installed
+  `proton_cli` reports 0.11.1; (6) the 0.11.1 CEF SDK
+  (`cef_api_version: 15000`) was already in `~/.proton/store/win32-x64/`,
+  so the upgrade needed no 850 MB download.
   **Proton modules are lockstep-versioned** — the CLI, the framework, the
   extensions, the packager and the CEF setup tool must come from the same
-  release, so `proton_cli@0.10.1` is installed alongside `proton@0.10.1`.
+  release, so `proton_cli@0.11.1` is installed alongside `proton@0.11.1`,
+  and **the `proton.project.json` schema moves with them** (see
+  "Proton 0.11.1 (2026-12-05)" below).
 
 - **`moonbitlang/core/async` is a package inside the builtin
   `moonbitlang/core` module, not a module of its own.** `moonbitlang/core/async`
@@ -358,15 +427,19 @@ learn.
   argument-less `@async.is_being_cancelled()`. `app_entry.mbt`'s anchor
   function uses it.
 - **Proton 0.9.0 turned the `App` builder from chainable to
-  statement-style, and 0.10.1 keeps it that way.** Every setter changed from
-  `-> Self` to `-> Unit`, so
+  statement-style, and 0.10.1 / 0.11.1 keep it that way.** Every setter
+  changed from `-> Self` to `-> Unit`, so
   `@proton.file(...).identifier(...).capability(...).run_or_abort()` no
   longer type-checks. Hold the app in a local and call the setters
   statement by statement. `proton/extension`, `proton/command`,
   `proton/core` and `proton_contract` are otherwise source-compatible
   (`Json` → `@json.Json`, `TaskGroup[Unit]` → `TaskGroup`). The 0.9.0 →
   0.10.1 bump needed **no source change at all** in this repo — the same
-  builder API, the same `@proton_contract.Command` shape.
+  builder API, the same `@proton_contract.Command` shape — and neither did
+  the 0.10.1 → **0.11.1** bump (measured: `moon check --target native`
+  exits 0 with 0 errors on 0.11.1 under both toolchains). What 0.11.1 did
+  change is the **project-config schema**, not the Moon API — see
+  "Proton 0.11.1 (2026-12-05)" above.
 - **`Bytes::to_string()` is a DEBUG renderer, not a text conversion.**
   `b"{\"id\":1}".to_string()` returns `b"{\x22id\x22:1}"` — the literal
   form with escaped bytes — while `@utf8.decode(bytes)` returns the
@@ -536,19 +609,26 @@ learn.
     (inside the websocket handler). The harness therefore tracks the
     current phase and prints it, so a failure says "phase 'reload'" and
     not just a JSON error.
-  - **Two intermittent behaviours of the video path are still open** (both
-    seen on 2026-11-30, each in a minority of runs, and neither
-    reproduced deterministically yet):
-    1. *A stray extra annotation on the drawn frame.* The rectangle is
-       drawn once — the overlay's event log shows exactly one
-       `mousedown`/`mousemove`/`mousemove`/`mouseup` sequence — but the
-       frame ends up carrying **two** rectangles with **identical
-       points** and different object ids. The backend's merge is a
-       replace (`merge_frame_set`), the read path projects one set, and
-       the frontend pushes a rectangle in exactly one place
-       (`onMouseUp` in `main.js`), so none of them explains a second
-       copy; the harness now dumps every annotation of the frame and a
-       timeline of the annotation count, to pin the moment it appears.
+  - **Two intermittent behaviours of the video path were open** (both seen
+    on 2026-11-30, each in a minority of runs, and neither reproduced
+    deterministically). Both were re-checked with instrumentation on
+    2026-12-05 against the Proton 0.11.1 package:
+    1. *A stray extra annotation on the drawn frame* — **not reproduced**.
+       The instrumented run logged exactly **one** `rect pushed` (and
+       `infos` went 0 → 1), exactly **one** `label written` carrying **one**
+       id, and the document on disk ended as `frames=[5] infos=1` /
+       `frames=[6] infos=1` — one rectangle per frame, the two sharing one
+       object id because the frame was a *copy*. The symptom was "two
+       rectangles with **identical points** and different ids", which is
+       exactly what a **re-applied** draw produces: the same mouse
+       coordinates, a fresh `newId("obj")` each time. The harness's
+       `evaluate` used to retry, and a retried draw is precisely a second
+       rectangle at the same points — so the harness fix ("a CDP command
+       that drives the app must not be retried") is the likely cause, and
+       the "identical points, different id" shape is its fingerprint.
+       The frontend still pushes a rectangle in exactly one place
+       (`onMouseUp` in `main.js`), and the backend's merge is a replace
+       (`merge_frame_set`), so the app side has no second writer.
     2. *The class rename sometimes does not reach the in-memory label.*
        The disk is renamed correctly, but the frame on screen keeps the
        old class name, which is the state the next autosave would write
@@ -600,7 +680,10 @@ learn.
   After any change under `frontend/src/`, re-run `npm run build` (or let `proton_cli dev`
   rebuild) before the change is visible in the packaged binary.
 - CEF runtime, Proton native prebuilts, `target/`, and `_build/` are all gitignored. The
-  documented target is **Proton 0.10.1 + CEF 150.0.19**.
+  documented target is **Proton 0.11.1 + CEF 150.0.19** (the CEF version is
+  unchanged by the Proton bump — 0.11.1's `cef_requirements.generated.json`
+  still says `cef_api_version: 15000`, and the SDK it resolves to
+  (`cef-169847f3…-layout-1`) reports `CEF_VERSION "150.0.19"`).
 - **Proton 0.3.3 moved the CEF install out of the repo.** The old
   `.proton/runtimes/` layout (Proton 0.1.12 / 0.2.5) is gone. 0.3.3's
   `proton/build.mjs` resolves the SDK to
@@ -623,8 +706,12 @@ learn.
   Pin the version — all published Proton modules share one lockstep version, so an unpinned
   install floats to the newest release and silently drifts out of lockstep with `moon.mod`.
   **And note that the install itself is toolchain-bound**: `moon install` builds the CLI
-  from source, and the CLI matching Proton 0.10.1 does not build on MoonBit 1.0.0-rc1 —
-  see "Toolchain pinning (2026-11-28)" above.
+  from source, so run it on the pinned toolchain — the CLI matching Proton 0.10.1 did
+  not build on MoonBit 1.0.0-rc1 at all, and 0.11.1 could, but the pin stays anyway —
+  see "Toolchain pinning (2026-11-28, revised 2026-12-05)" above.
+  **The lockstep rule also covers the config schema**: Proton 0.11.x rejects the
+  0.10.x `frontend.before_dev` string form at parse time, so `proton.project.json`
+  and the CLI pin must be bumped in the same change.
 - **A warm `_build/` hides missing build prerequisites.** Reused `.obj`
   files mean the C compiler is never re-invoked, so a developer machine
   can pass `moon test` / `moon build` while a clean checkout fails

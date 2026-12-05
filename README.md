@@ -59,7 +59,7 @@ published module instead — see [Use the backend as a library](#use-the-backend
 ```powershell
 # proton_cli is a mooncakes binary package, not part of the moon installer.
 # Pin it to the version in moon.mod (Proton modules are lockstep-versioned).
-moon install moonbit-community/proton_cli@0.10.1
+moon install moonbit-community/proton_cli@0.11.1
 
 # One-time CEF runtime download (~850 MB) into ~/.proton/store/
 proton_cli setup
@@ -85,16 +85,28 @@ python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist
 versions pinned in `moon.mod` — to move a dependency, use
 `moon add --upgrade <pkg>@<version>` and check `git diff -- moon.mod`.
 
-**The toolchain is pinned, and it is not the newest one.** `proton_cli`
-0.10.1 — the version that matches the Proton 0.10.1 pins in `moon.mod` —
-does not build under MoonBit 1.0.0-rc1: the 1.0 stdlib no longer exports
-`CancellationHandler` from `moonbitlang/core/async/process`, so the CLI
-fails with `Error [4021] Value CancellationHandler not found in package
-'process'`. The CLI's own API moved to `@process.graceful_cancel` /
-`@process.hard_cancel` in that release. Use MoonBit **0.10.22** (or any
-0.10.x) for the `moon install` step; the source tree itself compiles under
-both 0.10.22 and 1.0.0-rc1, so the rest of the workflow is not affected.
-CI pins `MOONBIT_INSTALL_VERSION` for the same reason.
+**The toolchain is pinned, and it is not the newest one.** The CI workflows
+pin `MOONBIT_INSTALL_VERSION: 0.10.22+124d61d05` because both moon install
+scripts default to `latest`, which is now MoonBit 1.0.0-rc1 — a release
+candidate. Use MoonBit **0.10.22** (or any 0.10.x) for the `moon install`
+step; the source tree itself compiles under both 0.10.22 and 1.0.0-rc1 (with
+Proton 0.11.1: `moon fmt --check` 0, `moon check` 0 errors, `moon test`
+87/87 on each), so the rest of the workflow is not affected.
+
+> Proton **0.11.1** dropped the `CancellationHandler` dependency that stopped
+> the 0.10.1 CLI from building on 1.0, so that CLI *could* be built there.
+> The pin stays anyway — 0.10.22 is the toolchain this tree is verified
+> against, and 1.0.0-rc1 is still a candidate.
+
+> **Proton 0.11.x changed the project-config schema.** `frontend.before_dev`
+> is now `{ "program": ..., "args": [...] }` instead of a shell string, and
+> the 0.11.x CLI *rejects* the old form at config-parse time — which also
+> breaks `proton_cli package`, not just `proton_cli dev`. `proton.project.json`
+> and `proton_cli` therefore have to move together; there is no config that
+> satisfies both. Because 0.11.x spawns the dev command directly (no shell),
+> and Windows' process spawn resolves neither `npm` nor `npm.cmd`, the config
+> carries a `platforms.windows` override that runs it through `cmd /d /c`.
+> `frontend.before_build` is unchanged — it is still a shell string.
 
 `proton_cli package` uses the `formats` list in `proton.project.json`
 (`app` + `zip`), so by default it stages the application **and** writes a
@@ -156,7 +168,7 @@ bundled script instead — see [Build & run](#build--run).
 | Layer | Choice | Why |
 |---|---|---|
 | Backend | MoonBit 0.10.22 / 1.0.0-rc1 + `moonbitlang/core/async` runtime | Native AOT compile, no GC pauses in the hot path |
-| UI shell | Proton 0.10.1 + CEF 150.0.19 | Self-contained portable exe, no Electron |
+| UI shell | Proton 0.11.1 + CEF 150.0.19 | Self-contained portable exe, no Electron |
 | Image codec | shared [`riantr/moonbit_image@0.3.14`](https://mooncakes.io/riantr/moonbit_image) (MIT) | Moved out of the vendored tree into a shared mooncake; includes the JPEG IDCT fix |
 | Frontend | Vanilla JS + Vite | No framework lock-in, fast cold reload |
 | IPC | MoonBit `@proton_contract.Command` + `@proton_extension.typed` | Type-safe Request/Reply structs, bound via `CommandRegistrar` |
@@ -190,12 +202,12 @@ but don't match the documented target.
 ```
 .
 ├── app/
-│   ├── main.mbt                       # 0.10.1 entry: @proton.asset(...) then app.identifier(...) / app.capability(...) / app.run_or_abort()
+│   ├── main.mbt                       # 0.11.1 entry: @proton.asset(...) then app.identifier(...) / app.capability(...) / app.run_or_abort()
 │   └── stdio_main.mbt                 # the headless --stdio JSON-RPC bridge (same 27 ops, no CEF)
 ├── extensions/
 │   ├── labeler/                       # 27 IPC ops + the image/label/VOC/YOLO/COCO pipeline
 │   │   ├── labeler.mbt                # ~4,700 lines (Request/Reply structs + op_* handlers)
-│   │   ├── extension.mbt               # 0.10.1 extension registration (returns @proton_contract.Extension; 27 commands registered via @proton_extension.typed)
+│   │   ├── extension.mbt               # 0.11.1 extension registration (returns @proton_contract.Extension; 27 commands registered via @proton_extension.typed)
 │   │   ├── dispatch.mbt                # pure-MoonBit entry point: pub async fn dispatch_op(op : String, payload : Json) -> Json (used by the stdio bridge)
 │   │   ├── video_label.mbt             # the per-frame annotation model (frame_labels)
 │   │   ├── media_tool.mbt              # ffmpeg / ffprobe discovery for the video ops
@@ -232,8 +244,8 @@ but don't match the documented target.
 ├── data/                              # local sample dataset (Image@skin / Label@skin)
 ├── docs/logo.png                      # the logo, at README size
 ├── doc/VIDEO_LABELING.md
-├── proton.project.json                # 0.10.1 canonical app config (identifier, backend, frontend, package)
-├── moon.mod                           # deps: proton@0.10.1 + proton_contract@0.10.1 + moonbit_image@0.3.14 (async comes from the builtin moonbitlang/core)
+├── proton.project.json                # 0.11.1 canonical app config (identifier, backend, frontend, package, platforms)
+├── moon.mod                           # deps: proton@0.11.1 + proton_contract@0.11.1 + moonbit_image@0.3.14 (async comes from the builtin moonbitlang/core)
 └── README.mbt.md                      # the README published on the mooncakes.io docs page (hand-maintained)
 ```
 
@@ -310,9 +322,14 @@ incremental. If the Proton runtime is missing, run `proton_cli setup`.
 installer, so install it once with `moon install
 moonbit-community/proton_cli@<version>` — pinned to the version in
 `moon.mod`, because all published Proton modules use one lockstep
-version. That pin is also a **toolchain constraint**: the CLI is built from
-source by `moon install`, and the version that matches Proton 0.10.1 does
-not compile under MoonBit 1.0.0-rc1. Use MoonBit 0.10.22 for that step.
+version. The pin is also a **toolchain constraint**: the CLI is built from
+source by `moon install`, so run that step on the pinned toolchain
+(MoonBit 0.10.22). Use MoonBit 0.10.22 for that step.
+
+The same lockstep rule covers the **project-config schema**: Proton 0.11.x
+reads `frontend.before_dev` as `{ "program": ..., "args": [...] }` and
+rejects the 0.10.x shell-string form at parse time, so `proton.project.json`
+and the pinned `proton_cli` have to be bumped in the same change.
 
 The packaged binary is at
 `target/proton-dist/moonbit-labeler/moonbit-labeler.exe`. The staged

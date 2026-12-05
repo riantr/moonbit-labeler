@@ -15,28 +15,33 @@ env:
   # The MoonBit toolchain is PINNED, not floating.
   #
   # Both install scripts (install/unix.sh, install/powershell.ps1) default to
-  # "latest", and "latest" is now MoonBit 1.0.0-rc1. That stdlib does not
-  # build proton_cli 0.10.1:
+  # "latest", and "latest" is now MoonBit 1.0.0-rc1 -- a release candidate.
+  # A pipeline that floats is one you cannot reproduce: the bytes we publish
+  # would depend on which toolchain happened to be current on the day.
+  #
+  # The pin was originally forced by proton_cli 0.10.1, which cannot be built
+  # by the 1.0 stdlib:
   #
   #     Error [4021] Value CancellationHandler not found in package `process`
   #       proton_cli sources, lines 535 and 546
   #       (@process.CancellationHandler(async fn(pid) { ... }))
   #
-  # In 1.0 the type is declared `struct CancellationHandler(...)` — no longer
-  # exported — and the API moved to @process.graceful_cancel /
+  # In 1.0 the type is declared `struct CancellationHandler(...)` -- no longer
+  # exported -- and the API moved to @process.graceful_cancel /
   # @process.hard_cancel. proton_cli 0.9.0 fails on 1.0 as well, with a
   # different pair of errors: proton_cefsetup's `read_into` and
   # proton_package's `read_exactly_at`, both gone from the 1.0 stdlib.
   #
-  # 0.10.22+124d61d05 is the newest toolchain that CAN build
-  # proton_cli 0.10.1: there `CancellationHandler` is still `pub(all)` and the
-  # fs API is the pre-1.0 one. (Verified: `moon install
-  # moonbit-community/proton_cli@0.10.1` exits 0 under it, and the packaged
-  # app boots and passes the stdio black-box suites.)
+  # proton_cli 0.11.1 no longer references CancellationHandler at all, so the
+  # constraint that forced the pin is gone -- but the pin STAYS, because
+  # 0.10.22+124d61d05 is the toolchain this tree is verified against and
+  # 1.0.0-rc1 is still a candidate. (Measured: `moon install
+  # moonbit-community/proton_cli@0.11.1` exits 0 under 0.10.22+124d61d05,
+  # and the packaged app boots and passes the stdio black-box suites.)
   #
-  # This source tree compiles under BOTH toolchains — measured on
+  # This source tree compiles under BOTH toolchains -- measured on
   # 1.0.0-rc1 and on 0.10.22+124d61d05: `moon fmt --check` exit 0,
-  # `moon check --target native` exit 0, `moon test` 87/87 — so the pin
+  # `moon check --target native` exit 0, `moon test` 87/87 -- so the pin
   # costs nothing except reproducibility.
   MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
 
@@ -360,11 +365,19 @@ jobs:
       # the next time proton itself is bumped. Keeping the pin here
       # means the two have to be updated together, visibly.
       #
-      # 0.10.1 is the newest published proton_cli and it matches the
-      # proton/proton_contract 0.10.1 pins in moon.mod. It only builds
-      # under the pinned toolchain above — see MOONBIT_INSTALL_VERSION.
+      # 0.11.1 is the newest published proton_cli and it matches the
+      # proton/proton_contract 0.11.1 pins in moon.mod. It builds under the
+      # pinned toolchain above (see MOONBIT_INSTALL_VERSION) -- measured:
+      # `moon install moonbit-community/proton_cli@0.11.1` exits 0 under
+      # 0.10.22+124d61d05.
+      #
+      # The pin is also a SCHEMA pin, not just a version pin: 0.11.x reads
+      # `frontend.before_dev` as `{ "program": ..., "args": [...] }` and
+      # rejects the 0.10.x string form outright ("frontend.before_dev must
+      # be an object with program and args"). proton.project.json cannot
+      # satisfy both, so the config and the CLI have to move together.
       - name: Install proton_cli
-        run: moon install moonbit-community/proton_cli@0.10.1
+        run: moon install moonbit-community/proton_cli@0.11.1
 
       # Populates the CEF runtime store that proton/build.mjs points the
       # linker at: ~/.proton/store/win32-x64/cef-<sha>-layout-<n>/sdk,

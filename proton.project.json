@@ -8,7 +8,17 @@
     "path": "frontend",
     "dev_url": "http://127.0.0.1:5173",
     "dist": "dist",
-    "before_dev": "npm run dev -- --host 127.0.0.1 --strictPort",
+    "before_dev": {
+      "program": "npm",
+      "args": [
+        "run",
+        "dev",
+        "--",
+        "--host",
+        "127.0.0.1",
+        "--strictPort"
+      ]
+    },
     "before_build": "npm run build"
   },
   "package": {
@@ -19,5 +29,19 @@
       "zip"
     ],
     "output": "target/proton-dist"
+  },
+  "platforms": {
+    "windows": {
+      "frontend": {
+        "before_dev": {
+          "program": "cmd",
+          "args": [
+            "/d",
+            "/c",
+            "npm run dev -- --host 127.0.0.1 --strictPort"
+          ]
+        }
+      }
+    }
   }
 }

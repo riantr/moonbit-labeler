@@ -3,8 +3,8 @@ name = "riantr/moonbit_labeler"
 version = "0.2.19"
 
 import {
-  "moonbit-community/proton@0.10.1",
-  "moonbit-community/proton_contract@0.10.1",
+  "moonbit-community/proton@0.11.1",
+  "moonbit-community/proton_contract@0.11.1",
   "riantr/moonbit_image@0.3.14",
 }
 

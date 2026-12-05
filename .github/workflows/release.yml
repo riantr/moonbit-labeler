@@ -48,9 +48,12 @@ env:
   # / @process.hard_cancel). proton_cli 0.9.0 fails on 1.0 too, with a
   # different pair of errors.
   #
-  # 0.10.22+124d61d05 is the newest toolchain that builds proton_cli 0.10.1,
-  # and this source tree compiles under it (measured: `moon fmt --check` 0,
-  # `moon check` 0, `moon test` 87/87) as well as under 1.0.0-rc1.
+  # proton_cli 0.11.1 dropped that dependency and does build under
+  # 0.10.22+124d61d05 (measured: `moon install
+  # moonbit-community/proton_cli@0.11.1` exits 0). The pin STAYS anyway:
+  # 0.10.22+124d61d05 is the toolchain this tree is verified against
+  # (measured: `moon fmt --check` 0, `moon check` 0, `moon test` 87/87) and
+  # 1.0.0-rc1 is still a release candidate.
   #
   # A release pipeline that floats is one you cannot reproduce: the bytes
   # we publish would depend on which toolchain happened to be current on
@@ -118,10 +121,14 @@ jobs:
       # lockstep version, so an unpinned install would drift out of
       # lockstep with the framework the app is built against.
       #
-      # 0.10.1 matches the proton/proton_contract 0.10.1 pins in moon.mod,
-      # and it only builds under the pinned toolchain above.
+      # 0.11.1 matches the proton/proton_contract 0.11.1 pins in moon.mod,
+      # and it builds under the pinned toolchain above.
+      #
+      # The pin is also a SCHEMA pin: 0.11.x reads `frontend.before_dev` as
+      # `{ "program": ..., "args": [...] }` and rejects the 0.10.x string
+      # form, so proton.project.json and the CLI must move together.
       - name: Install proton_cli
-        run: moon install moonbit-community/proton_cli@0.10.1
+        run: moon install moonbit-community/proton_cli@0.11.1
 
       # Populates the CEF runtime store that proton/build.mjs points the
       # linker at, and installs the `cef_process.exe` subprocess binary.
