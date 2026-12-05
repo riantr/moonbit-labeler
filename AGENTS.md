@@ -610,6 +610,36 @@ learn.
     through `evaluateRead`, which may be retried, because running a read
     twice changes nothing. The rule is the same in the app: a retry must
     never apply a mutation twice.
+  - **Only the rectangle was ever exercised on a video frame.** A video
+    frame is just a label document, so the polygon, the keypoint and the
+    binding have to work there too — and the backend already carries a
+    per-frame `bindings` array (`FrameSet.bindings`, written by
+    `frame_sets_to_json`). The harness now draws all four primitives on
+    frame 12 and checks them on disk, with a binding between two of
+    them. The four primitives are driven the way a user drives them:
+    the toolbar picks the mode, the mouse clicks on the frame.
+  - **A gesture in progress belongs to the frame it was started on.**
+    A half-drawn polygon (its vertices) and a pending binding (the
+    first endpoint of a pair) live in the host's state, and nothing else
+    clears them — only a mode change, Escape, or finishing the gesture
+    does. A frame switch therefore used to carry them over: the ghost
+    vertices were drawn on the new frame and the next click closed the
+    polygon *there*, and a pending binding pointed at an annotation id
+    that does not exist on the new frame (the backend drops such a
+    binding, so it vanished without a trace). `loadLabelForFrame` now
+    clears both on a **navigation** load — but not on a **reload**,
+    which re-reads the frame the app is already on (the rename path) and
+    must not throw away what the user is drawing. Same rule as the
+    frame-load token: a reload is not a navigation.
+  - **The canvas hit-tests the bindings before the annotations**, so a
+    binding line always wins over its own endpoints
+    (`hitTestAnnotation`: "Bindings first so they win over their
+    endpoints"). The consequence is a real constraint, not a bug: an
+    annotation that already is the endpoint of a binding **cannot be
+    picked to start another binding** — the click hits the binding
+    line. A new binding has to start from an annotation that is not
+    bound yet. (The trade-off is deliberate: otherwise an existing
+    binding line could not be selected at all.)
   - **The harness names the phase it is in.** A CDP error says which
     command failed, not which step of the run failed in, and node reports
     a top-level-await rejection with the stack of the error's *creation*

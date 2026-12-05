@@ -220,6 +220,26 @@ export function createVideoController(deps) {
     // the rename).
     const reload = !!opts.reload;
     const token = reload ? null : ++_frameLoadToken;
+    if (!reload) {
+      // A draft polygon and a pending binding belong to the frame they
+      // were started on. Nothing else clears them -- only a mode change,
+      // Escape, or finishing the gesture does -- so a frame switch used
+      // to carry them over: the ghost vertices were drawn on the new
+      // frame and the next click closed the polygon *there*, and a
+      // pending binding pointed at an annotation id that does not exist
+      // on the new frame (the backend drops such a binding, so it would
+      // vanish without a trace).
+      //
+      // The draft is cleared here, before the read, so the stale
+      // vertices disappear the moment the user navigates -- not when
+      // the read happens to come back.
+      //
+      // A *reload* is not a navigation -- it re-reads the frame the app
+      // is already on -- so it must not throw away what the user is
+      // drawing.
+      setState({ draftPoints: [], bindingFromId: null });
+      renderAnnotations();
+    }
     try {
       const reply = await invokeLabeler("read_video_label", {
         path: item.path,

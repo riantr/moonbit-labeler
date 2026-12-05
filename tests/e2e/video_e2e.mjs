@@ -14,6 +14,10 @@
 //   6. step to frame 9 -> the rectangle must be GONE (frame isolation)
 //   7. step back to frame 5 and copy its set to frame 6
 //   8. save (Ctrl+S) and check the label document on disk
+//   9. draw a polygon, a keypoint and a binding on frame 12 -- the other
+//      three primitives, because a video frame is just a label document
+//  10. a gesture in progress must not survive a frame switch
+//  11. rename the class and check the document on disk again
 //
 // What it needs
 // -------------
@@ -476,6 +480,49 @@ const setup = `(async () => {
     fire("mouseup", to.x, to.y);
   };
 
+  // Image coordinates -> client coordinates. The canvas is co-located
+  // with the <img> and the app divides the client offset by the view
+  // zoom, so this is the exact inverse of its own mouseToImg().
+  const toClient = (pt) => {
+    const r = rectOf(overlay());
+    const z = (dbg.canvas && dbg.canvas.view && dbg.canvas.view.zoom) || 1;
+    return { x: r.x + pt[0] * z, y: r.y + pt[1] * z };
+  };
+
+  // The gesture the polygon, keypoint and binding modes are driven by:
+  // one click on the frame.
+  const clickAt = (pt) => {
+    const el = overlay();
+    const p = toClient(pt);
+    el.dispatchEvent(new MouseEvent("click", {
+      bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 0,
+    }));
+  };
+
+  // The double click that closes a polygon.
+  const dblClickAt = (pt) => {
+    const el = overlay();
+    const p = toClient(pt);
+    el.dispatchEvent(new MouseEvent("dblclick", {
+      bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 0,
+    }));
+  };
+
+  // The rectangle gesture, in image coordinates.
+  const dragAt = (from, to) => {
+    const el = overlay();
+    const a = toClient(from);
+    const b = toClient(to);
+    const fire = (type, p) =>
+      el.dispatchEvent(new MouseEvent(type, {
+        bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 0,
+      }));
+    fire("mousedown", a);
+    fire("mousemove", { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    fire("mousemove", b);
+    fire("mouseup", b);
+  };
+
   const zoomIn = (x, y) => {
     const el = overlay();
     el.dispatchEvent(new WheelEvent("wheel", {
@@ -484,7 +531,7 @@ const setup = `(async () => {
     }));
   };
 
-  window.__e2e = { sleep, waitFor, stepTo, setMode, drag, zoomIn, overlay, rectOf, dbg, st };
+  window.__e2e = { sleep, waitFor, stepTo, setMode, drag, zoomIn, toClient, clickAt, dblClickAt, dragAt, overlay, rectOf, dbg, st };
 
   // Watch the annotation count of the current frame, so a stray extra
   // annotation can be pinned to the moment it appeared.
@@ -717,7 +764,130 @@ const saved = JSON.parse(await evaluateRead(`(() => {
 })()`));
 
 // ---------------------------------------------------------------------------
-// Phase 6 — the class rename. It rewrites the whole document on disk, so
+// Phase 6 — the other three primitives on a video frame.
+//
+// The rectangle is the only primitive the video path was ever exercised
+// with, but a video frame is just a label document: the polygon, the
+// keypoint and the binding have to work there too. They are driven the
+// way a user drives them -- the toolbar picks the mode, the mouse clicks
+// on the frame.
+//
+// The annotations go on frame 12, a frame nothing else touches, so the
+// disk assertions can tell them apart from the rectangle on frame 5 and
+// its copy on frame 6.
+// ---------------------------------------------------------------------------
+const primitives = JSON.parse(await evaluate(`(async () => {
+  const { stepTo, setMode, clickAt, dblClickAt, dragAt, st } = window.__e2e;
+  await stepTo(12);
+
+  // A rectangle in the upper left.
+  setMode("rect");
+  dragAt([40, 40], [120, 100]);
+
+  // A polygon in the lower right: three vertices, then the double click
+  // that closes it.
+  setMode("polygon");
+  clickAt([200, 140]);
+  clickAt([280, 140]);
+  clickAt([240, 200]);
+  dblClickAt([240, 200]);
+
+  // A keypoint in the lower left.
+  setMode("keypoint");
+  clickAt([40, 180]);
+
+  // A binding between the keypoint and the rectangle: the first click
+  // picks the endpoint, the second one completes it.
+  setMode("binding");
+  clickAt([40, 180]);
+  clickAt([80, 70]);
+
+  await window.__e2e.sleep(200);
+  return JSON.stringify({
+    frame: st.currentFrame,
+    infos: (st.label && st.label.infos ? st.label.infos : []).map((i) => ({
+      id: i.id, shape: i.shape, type: i.type, points: i.points,
+    })),
+    bindings: (st.label && st.label.bindings ? st.label.bindings : []).map((b) => ({
+      id: b.id, from: b.from, to: b.to, type: b.type,
+    })),
+    draftPoints: st.draftPoints ? st.draftPoints.length : -1,
+    bindingFromId: st.bindingFromId,
+    dirty: st.dirty,
+  });
+})()`));
+await forceFrame();
+console.log("=== primitives on frame 12 ===");
+console.log(JSON.stringify(primitives, null, 2));
+
+// Put them on disk before the frame switch below.
+await evaluate(`(async () => {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }));
+  await window.__e2e.sleep(1500);
+  return "1";
+})()`);
+await forceFrame();
+
+// ---------------------------------------------------------------------------
+// Phase 7 — a gesture in progress belongs to the frame it was started on.
+//
+// A draft polygon and a pending binding live in the host's state until
+// the gesture is finished, and nothing else clears them -- only a mode
+// change, Escape, or finishing the gesture does. A frame switch used to
+// carry them over: the ghost vertices were drawn on the new frame and
+// the next click closed the polygon *there*, and a pending binding
+// pointed at an annotation id that does not exist on the new frame.
+// ---------------------------------------------------------------------------
+const draftLeak = JSON.parse(await evaluate(`(async () => {
+  const { stepTo, setMode, clickAt, st } = window.__e2e;
+
+  // A half-drawn polygon on frame 12.
+  setMode("polygon");
+  clickAt([60, 60]);
+  clickAt([120, 60]);
+  const before = { frame: st.currentFrame, draftPoints: st.draftPoints.length };
+
+  // Switch to another frame: the draft must not follow.
+  await stepTo(13);
+  const after = { frame: st.currentFrame, draftPoints: st.draftPoints.length };
+
+  // A pending binding on frame 12: the first click picks the endpoint,
+  // the second one is never made.
+  //
+  // The endpoint is the polygon, not the keypoint: the canvas hit-tests
+  // the *bindings* before the annotations ("bindings first so they win
+  // over their endpoints"), so an annotation that already is the end of
+  // a binding cannot be picked again.
+  await stepTo(12);
+  setMode("binding");
+  const poly = (st.label.infos || []).find((i) => i.shape === "polygon");
+  if (!poly) throw new Error("the polygon is gone from frame 12");
+  const c = poly.points.reduce(
+    (acc, p) => [acc[0] + p[0] / poly.points.length, acc[1] + p[1] / poly.points.length],
+    [0, 0],
+  );
+  clickAt(c);
+  const pendingBefore = { bindingFromId: st.bindingFromId };
+
+  // And another frame switch.
+  await stepTo(13);
+  const pendingAfter = { frame: st.currentFrame, bindingFromId: st.bindingFromId };
+
+  // Back to frame 12: what it carried must still be there.
+  await stepTo(12);
+  const back = {
+    frame: st.currentFrame,
+    infos: (st.label && st.label.infos ? st.label.infos : []).length,
+    bindings: (st.label && st.label.bindings ? st.label.bindings : []).length,
+  };
+  return JSON.stringify({ before, after, pendingBefore, pendingAfter, back });
+})()`));
+await forceFrame();
+console.log("=== a gesture in progress must not survive a frame switch ===");
+console.log(JSON.stringify(draftLeak, null, 2));
+
+// ---------------------------------------------------------------------------
+// Phase 8 — the class rename. It rewrites the whole document on disk, so
 // every frame's set has to follow, and the current frame has to be read
 // back — otherwise the next autosave would write the old class name back
 // over the rename.
@@ -762,6 +932,8 @@ const report = {
   beforeCopy,
   afterCopy,
   saved,
+  primitives,
+  draftLeak,
   renamed,
   framesForced,
   events: await evaluateRead(`JSON.stringify(window.__e2e.events || [])`),
@@ -856,15 +1028,61 @@ if (afterCopy.frame !== 6) problems.push("copy-to-next did not move to frame 6")
 if (afterCopy.annotations !== 1) problems.push("the copy did not land on frame 6");
 if (afterCopy.id !== beforeCopy.id) problems.push("the copy changed the object id");
 
+// The three primitives on frame 12: the polygon, the keypoint and the
+// binding all have to work on a video frame, not only the rectangle.
+const primShapes = (primitives.infos || []).map((i) => i.shape).sort();
+if (primShapes.join(",") !== "keypoint,polygon,rect") {
+  problems.push("frame 12 does not carry the three primitives: " + JSON.stringify(primShapes));
+}
+if (primitives.frame !== 12) problems.push("the primitives were not drawn on frame 12");
+if ((primitives.bindings || []).length !== 1) {
+  problems.push("frame 12 does not carry the binding");
+}
+if (primitives.draftPoints !== 0) problems.push("the polygon draft was not committed");
+if (primitives.bindingFromId !== null) problems.push("the binding is still pending after it was made");
+
+// A gesture in progress must not survive a frame switch: the draft
+// belongs to the frame it was started on, and so does the pending
+// binding.
+if (draftLeak.before.draftPoints !== 2) problems.push("the polygon draft was not built");
+if (draftLeak.after.draftPoints !== 0) {
+  problems.push("the draft polygon survived the frame switch: " + draftLeak.after.draftPoints);
+}
+if (draftLeak.pendingBefore.bindingFromId === null) {
+  problems.push("the pending binding was never picked up");
+}
+if (draftLeak.pendingAfter.bindingFromId !== null) {
+  problems.push("the pending binding survived the frame switch");
+}
+if (draftLeak.back.infos !== 3) problems.push("frame 12 lost its annotations");
+if (draftLeak.back.bindings !== 1) problems.push("frame 12 lost its binding");
+
 const sets = doc.frame_labels || [];
-if (sets.length !== 2) problems.push("expected two frame sets on disk, got " + sets.length);
+if (sets.length !== 3) problems.push("expected three frame sets on disk, got " + sets.length);
 const set5 = sets.find((s) => s.frames.includes(5));
 const set6 = sets.find((s) => s.frames.includes(6));
+const set12 = sets.find((s) => s.frames.includes(12));
 if (!set5) problems.push("frame 5 is not on disk");
 if (!set6) problems.push("frame 6 is not on disk");
+if (!set12) problems.push("frame 12 is not on disk");
 if (set5 && (set5.infos || []).length !== 1) problems.push("frame 5 does not carry the rectangle");
 if (set6 && (set6.infos || []).length !== 1) problems.push("frame 6 does not carry the copy");
 if (set5 && set6 && set5.infos[0].id !== set6.infos[0].id) problems.push("the copy changed the id on disk");
+if (set12) {
+  const shapes = (set12.infos || []).map((i) => i.shape).sort();
+  if (shapes.join(",") !== "keypoint,polygon,rect") {
+    problems.push("frame 12 does not carry the three primitives on disk: " + JSON.stringify(shapes));
+  }
+  const bindings = set12.bindings || [];
+  if (bindings.length !== 1) {
+    problems.push("frame 12 does not carry the binding on disk");
+  } else {
+    const ids = new Set((set12.infos || []).map((i) => i.id));
+    if (!ids.has(bindings[0].from) || !ids.has(bindings[0].to)) {
+      problems.push("the binding points at an annotation the frame does not carry");
+    }
+  }
+}
 if (saved.dirty) problems.push("the document is still dirty after Ctrl+S");
 
 // The class rename has to reach every frame of the video, and the frame
@@ -886,6 +1104,6 @@ if (problems.length) {
   for (const p of problems) console.log("  - " + p);
   process.exit(1);
 }
-console.log("\nPASS: the Proton app labelled a real video frame, the next frame stayed empty, the zoom survived the frame step and the copy landed on disk.");
+console.log("\nPASS: the Proton app labelled a real video frame, the next frame stayed empty, the zoom survived the frame step, the copy landed on disk, all four primitives work on a video frame and a gesture in progress does not survive a frame switch.");
 ws.close();
 process.exit(0);

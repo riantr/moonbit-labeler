@@ -232,6 +232,34 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
   - 同一帧的 data URL 不变时浏览器不会再次触发 `load`，此时布局钩子
     由前端直接调用，不会漏掉重新布局。
 
+### 8.2 未完成的手势属于它开始的那一帧
+
+多边形的顶点、绑定的第一个端点都存在宿主 state 里，只有"切模式 / Esc /
+把手势做完"才会清掉它们。切帧因此必须把它们一起清掉，否则：
+
+- 半画的多边形会跟着切帧跑到新画面上，下一次点击就会**在新帧上**把它闭合；
+- 挂起的 binding 指向的 id 在新帧上根本不存在，后端会把这种悬空 binding
+  丢掉，于是这次绑定**无声消失**。
+
+所以 `loadLabelForFrame` 在**导航**读帧时清掉 `draftPoints` 与
+`bindingFromId`。但**重读**（改名之后的 `reloadCurrentFrame`）不是导航——
+它读的就是屏幕上那一帧——所以不能清，否则会把用户正在画的东西扔掉。
+
+切帧本身在离开当前帧之前会先 flush（`selectFrame` 里的
+`await flushCurrentFrame()`），所以刚画完就切帧不会丢标注：那一帧先落盘，
+再切。
+
+### 8.3 绑定的命中优先级
+
+命中测试先扫 `bindings`，再扫 `infos`（`hitTestAnnotation`）——所以**一条
+绑定线总是赢过它的两个端点**。这带来一个约束：
+
+- 已经是一条绑定的端点的标注，**不能再被点中用来发起新的绑定**；
+  点它命中的是那条绑定线，不是标注本身。
+- 想给一个已经绑过的标注再加一条绑定，得从**另一个**没有绑定的标注发起。
+
+这是刻意的取舍：否则就点不中绑定线、无法选中/删除已有的绑定了。
+
 ## 9. 测试
 
 - `extensions/labeler/video_label_test.mbt` —— 帧隔离、合并语义、旧扁平格式兼容、
@@ -243,7 +271,8 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
 - `frontend/qa/video_controller_blackbox.test.mjs` —— 前端那一半：帧隔离、
   "复制到下一帧"保留 id 但不共享坐标、已标注帧列表与覆盖率读数、
   切帧保留缩放而换视频重新适配、选视频与切帧的竞态、重命名后当前帧要重新
-  读回、并发只跑一次 ffprobe、ffmpeg 缺失时的提示。
+  读回、并发只跑一次 ffprobe、ffmpeg 缺失时的提示、**切帧要清掉未完成的手势
+  （多边形草稿 / 挂起的 binding），而重读当前帧不能清**。
   IPC 边界是假的（用的就是后端注册的 `ext:labeler/*` op 名），
   所以不需要 ffmpeg、不碰文件系统。
 - `frontend/qa/layout_canvas_blackbox.test.mjs` —— 画布布局契约：没有尺寸的帧
@@ -251,7 +280,9 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
 - `tests/e2e/video_e2e.mjs` —— **打包后的应用**上的端到端检查：真视频 + 真 ffmpeg，
   通过 CDP 驱动界面：抽帧 → 画布按帧定尺 → 第 5 帧画框 → 第 9 帧必须为空
   （帧隔离）→ 缩放在切帧后必须保留 → 复制到下一帧 → Ctrl+S → 校验磁盘上的
-  `frame_labels` → 重命名类别必须改到**每一帧**，且当前帧要重新读回（否则下一次
+  `frame_labels` → **第 12 帧上画多边形、关键点和绑定（另外三种图元，
+  视频帧就是一份标注文档，不能只有矩形能用）** → **未完成的手势不能跟着切帧
+  跑过去** → 重命名类别必须改到**每一帧**，且当前帧要重新读回（否则下一次
   autosave 会把旧类别名写回去）。它需要打包好的应用与 ffmpeg，因此**不进 CI**，
   按文件头的说明在本地跑。
   脚本会**自己等应用起来**：先轮询 DevTools 端点、再挑中真正的应用页面

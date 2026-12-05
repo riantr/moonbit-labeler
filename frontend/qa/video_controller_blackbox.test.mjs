@@ -544,6 +544,69 @@ test("a superseded frame selection does not take the state back", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// A gesture in progress belongs to the frame it was started on.
+//
+// The host keeps a half-drawn polygon (its vertices) and a pending binding
+// (the first endpoint of a pair) in the shared state. Nothing else clears
+// them -- only a mode change, Escape, or finishing the gesture does -- so a
+// frame switch used to carry them over: the ghost vertices were drawn on
+// the new frame and the next click closed the polygon *there*, and a
+// pending binding pointed at an annotation id that does not exist on the
+// new frame.
+// ---------------------------------------------------------------------------
+
+test("a frame switch drops a half-drawn polygon and a pending binding", async () => {
+  const { controller, state } = await makeController();
+
+  await controller.selectVideo(0);
+  await controller.selectFrame(5);
+
+  // The user is drawing a polygon on frame 5, and has already picked the
+  // first endpoint of a binding.
+  state.draftPoints = [[10, 10], [20, 20]];
+  state.bindingFromId = "obj_a";
+
+  await controller.selectFrame(9);
+
+  assert.deepEqual(
+    state.draftPoints,
+    [],
+    "the draft polygon did not survive the frame switch",
+  );
+  assert.equal(
+    state.bindingFromId,
+    null,
+    "the pending binding did not survive the frame switch",
+  );
+});
+
+test("re-reading the current frame keeps the gesture in progress", async () => {
+  const { controller, state } = await makeController();
+
+  await controller.selectVideo(0);
+  await controller.selectFrame(5);
+
+  // The class rename rewrites the document on disk, so the frame is read
+  // back. That re-read is *not* a navigation: it must not throw away what
+  // the user is drawing.
+  state.draftPoints = [[10, 10], [20, 20]];
+  state.bindingFromId = "obj_a";
+
+  await controller.reloadCurrentFrame();
+
+  assert.deepEqual(
+    state.draftPoints,
+    [[10, 10], [20, 20]],
+    "a re-read of the frame on screen is not a navigation",
+  );
+  assert.equal(
+    state.bindingFromId,
+    "obj_a",
+    "the pending binding survived the re-read",
+  );
+});
+
+// ---------------------------------------------------------------------------
 // A missing ffmpeg is reported to the user, not thrown.
 // ---------------------------------------------------------------------------
 
