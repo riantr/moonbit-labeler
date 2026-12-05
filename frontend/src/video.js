@@ -53,6 +53,7 @@ export function createVideoController(deps) {
     setTimelineVisible,
     updateFrameReadout,
     onFrameLoaded,
+    resetHistory,
   } = deps;
 
   let _frameLoadToken = 0;
@@ -240,6 +241,14 @@ export function createVideoController(deps) {
       setState({ draftPoints: [], bindingFromId: null });
       renderAnnotations();
     }
+    // The undo stack holds snapshots of the label that was on screen, and
+    // that label has just been replaced by the backend's version: on a
+    // navigation by another frame's label, on a reload by the renamed
+    // one. Undoing a stale snapshot would put a foreign label on the
+    // frame -- the other frame's annotations, or the pre-rename class
+    // name -- and the next autosave would write it to disk. The image
+    // path drops its history the same way when it loads an image.
+    resetHistory?.();
     try {
       const reply = await invokeLabeler("read_video_label", {
         path: item.path,

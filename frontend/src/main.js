@@ -860,6 +860,24 @@ function pushHistory() {
   updateUndoRedoButtons();
 }
 
+///|
+/// Clear the undo / redo stacks and refresh the toolbar buttons.
+///
+/// The history holds snapshots of the label that was on screen. When
+/// that label is replaced — a different image, a different video frame,
+/// or the renamed document read back — the snapshots belong to a label
+/// that no longer exists. Undoing one of them would put a *foreign*
+/// label on the screen (the other frame's annotations, or the pre-rename
+/// class name), and the next autosave would write it to disk.
+///
+/// The image path already does this when it loads an image
+/// (`loadLabelFor`); the video path needs it when the frame changes.
+function resetHistory() {
+  state.history = [];
+  state.redoStack = [];
+  updateUndoRedoButtons();
+}
+
 function updateUndoRedoButtons() {
   // Cheap UI hint: enable/disable the toolbar undo/redo buttons. The
   // keyboard shortcuts still work even when the buttons are hidden.
@@ -2774,6 +2792,7 @@ function initVideoController() {
     markLabeled,
     onFrameLoaded, // rebind layout for video frames
     canvasApi,
+    resetHistory, // the undo stack belongs to the frame it was built on
   });
   window.__videoController = videoController;
 }

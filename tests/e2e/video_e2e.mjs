@@ -17,7 +17,8 @@
 //   9. draw a polygon, a keypoint and a binding on frame 12 -- the other
 //      three primitives, because a video frame is just a label document
 //  10. a gesture in progress must not survive a frame switch
-//  11. rename the class and check the document on disk again
+//  11. undo must not carry another frame's label onto this one
+//  12. rename the class and check the document on disk again
 //
 // What it needs
 // -------------
@@ -887,7 +888,51 @@ console.log("=== a gesture in progress must not survive a frame switch ===");
 console.log(JSON.stringify(draftLeak, null, 2));
 
 // ---------------------------------------------------------------------------
-// Phase 8 — the class rename. It rewrites the whole document on disk, so
+// Phase 8 — undo must not carry another frame's label onto this one.
+//
+// The undo stack holds snapshots of the label that was on screen. The
+// image path drops it when it loads an image (`loadLabelFor`); the video
+// path used to keep it across a frame switch, so an undo restored the
+// *other* frame's label onto the current one -- and the next autosave
+// wrote it, deleting the current frame's annotations. That is the very
+// failure the per-frame schema exists to prevent.
+// ---------------------------------------------------------------------------
+const undoLeak = JSON.parse(await evaluate(`(async () => {
+  const { stepTo, setMode, dragAt, st } = window.__e2e;
+
+  // Draw on frame 13, so the undo stack holds frame 13's label.
+  await stepTo(13);
+  setMode("rect");
+  dragAt([40, 40], [120, 100]);
+  await window.__e2e.sleep(200);
+  const drawn = { frame: st.currentFrame, annotations: st.label.infos.length };
+
+  // Back to frame 12, which carries three annotations, and undo.
+  await stepTo(12);
+  const before = {
+    frame: st.currentFrame,
+    annotations: st.label.infos.length,
+    undoDisabled: document.getElementById("undo-btn").disabled,
+  };
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  await window.__e2e.sleep(600);
+  const after = {
+    frame: st.currentFrame,
+    annotations: st.label.infos.length,
+    undoDisabled: document.getElementById("undo-btn").disabled,
+  };
+
+  // And frame 13 must still carry its own rectangle.
+  await stepTo(13);
+  const back13 = { frame: st.currentFrame, annotations: st.label.infos.length };
+  return JSON.stringify({ drawn, before, after, back13 });
+})()`));
+await forceFrame();
+console.log("=== undo must not carry another frame's label onto this one ===");
+console.log(JSON.stringify(undoLeak, null, 2));
+
+// ---------------------------------------------------------------------------
+// Phase 9 — the class rename. It rewrites the whole document on disk, so
 // every frame's set has to follow, and the current frame has to be read
 // back — otherwise the next autosave would write the old class name back
 // over the rename.
@@ -934,6 +979,7 @@ const report = {
   saved,
   primitives,
   draftLeak,
+  undoLeak,
   renamed,
   framesForced,
   events: await evaluateRead(`JSON.stringify(window.__e2e.events || [])`),
@@ -1057,17 +1103,31 @@ if (draftLeak.pendingAfter.bindingFromId !== null) {
 if (draftLeak.back.infos !== 3) problems.push("frame 12 lost its annotations");
 if (draftLeak.back.bindings !== 1) problems.push("frame 12 lost its binding");
 
+// Undo must not carry another frame's label onto the current frame.
+if (undoLeak.drawn.annotations !== 1) problems.push("the rectangle on frame 13 was not drawn");
+if (undoLeak.before.annotations !== 3) problems.push("frame 12 lost its annotations before the undo");
+if (undoLeak.after.annotations !== 3) {
+  problems.push("the undo carried another frame's label onto frame 12: " + undoLeak.after.annotations);
+}
+if (!undoLeak.before.undoDisabled) {
+  problems.push("the undo button is still enabled after the frame switch");
+}
+if (undoLeak.back13.annotations !== 1) problems.push("frame 13 lost its rectangle");
+
 const sets = doc.frame_labels || [];
-if (sets.length !== 3) problems.push("expected three frame sets on disk, got " + sets.length);
+if (sets.length !== 4) problems.push("expected four frame sets on disk, got " + sets.length);
 const set5 = sets.find((s) => s.frames.includes(5));
 const set6 = sets.find((s) => s.frames.includes(6));
 const set12 = sets.find((s) => s.frames.includes(12));
+const set13 = sets.find((s) => s.frames.includes(13));
 if (!set5) problems.push("frame 5 is not on disk");
 if (!set6) problems.push("frame 6 is not on disk");
 if (!set12) problems.push("frame 12 is not on disk");
+if (!set13) problems.push("frame 13 is not on disk");
 if (set5 && (set5.infos || []).length !== 1) problems.push("frame 5 does not carry the rectangle");
 if (set6 && (set6.infos || []).length !== 1) problems.push("frame 6 does not carry the copy");
 if (set5 && set6 && set5.infos[0].id !== set6.infos[0].id) problems.push("the copy changed the id on disk");
+if (set13 && (set13.infos || []).length !== 1) problems.push("frame 13 does not carry its rectangle");
 if (set12) {
   const shapes = (set12.infos || []).map((i) => i.shape).sort();
   if (shapes.join(",") !== "keypoint,polygon,rect") {
@@ -1104,6 +1164,6 @@ if (problems.length) {
   for (const p of problems) console.log("  - " + p);
   process.exit(1);
 }
-console.log("\nPASS: the Proton app labelled a real video frame, the next frame stayed empty, the zoom survived the frame step, the copy landed on disk, all four primitives work on a video frame and a gesture in progress does not survive a frame switch.");
+console.log("\nPASS: the Proton app labelled a real video frame, the next frame stayed empty, the zoom survived the frame step, the copy landed on disk, all four primitives work on a video frame, a gesture in progress does not survive a frame switch and undo does not carry another frame's label onto this one.");
 ws.close();
 process.exit(0);

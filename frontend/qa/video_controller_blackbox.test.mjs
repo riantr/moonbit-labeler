@@ -167,6 +167,9 @@ async function makeController(opts = {}) {
   const hints = [];
   const readout = [];
   const frames = [];
+  // The controller asks the host to drop the undo stack when it loads a
+  // frame: the history belongs to the frame it was built on.
+  let historyResets = 0;
 
   const { createVideoController } = await import("../src/video.js");
   const controller = createVideoController({
@@ -179,13 +182,14 @@ async function makeController(opts = {}) {
     setTimelineVisible: () => {},
     updateFrameReadout: (frame, total, fps, coverage) => readout.push({ frame, total, fps, coverage }),
     onFrameLoaded: (d, o) => frames.push({ ...d, preserveView: !!o?.preserveView }),
+    resetHistory: () => { historyResets++; },
   });
 
   function bridgeInvoke(op, payload) {
     return backend.bridge.core.invokeOp(`ext:labeler/${op}`, payload);
   }
 
-  return { controller, state, backend, hints, readout, frames };
+  return { controller, state, backend, hints, readout, frames, historyResets: () => historyResets };
 }
 
 /// Let the fake <img> deliver its `onload`.
@@ -603,6 +607,39 @@ test("re-reading the current frame keeps the gesture in progress", async () => {
     state.bindingFromId,
     "obj_a",
     "the pending binding survived the re-read",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The undo stack belongs to the frame it was built on.
+//
+// The history holds snapshots of the label that was on screen. The image
+// path drops it when it loads an image; the video path has to drop it
+// when it loads a frame. Without that, an undo restores the *other*
+// frame's label onto the current one -- and the next autosave writes it,
+// so the current frame's annotations are lost.
+// ---------------------------------------------------------------------------
+
+test("loading a frame drops the undo stack", async () => {
+  const { controller, historyResets } = await makeController();
+
+  await controller.selectVideo(0);
+  const afterSelect = historyResets();
+  assert.ok(afterSelect > 0, "loading a frame resets the undo stack");
+
+  await controller.selectFrame(5);
+  assert.ok(
+    historyResets() > afterSelect,
+    "switching frames resets the undo stack",
+  );
+
+  // A reload replaces the label with the backend's version too -- the
+  // renamed document -- so its snapshots are stale as well.
+  const beforeReload = historyResets();
+  await controller.reloadCurrentFrame();
+  assert.ok(
+    historyResets() > beforeReload,
+    "re-reading the frame resets the undo stack",
   );
 });
 

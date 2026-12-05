@@ -640,6 +640,19 @@ learn.
     line. A new binding has to start from an annotation that is not
     bound yet. (The trade-off is deliberate: otherwise an existing
     binding line could not be selected at all.)
+  - **The undo stack belongs to the frame it was built on.** The
+    history holds snapshots of the label that was on screen, and the
+    image path already drops it when it loads an image
+    (`loadLabelFor`: `state.history = []`). The video path did not, so
+    an undo restored the *other* frame's label onto the current one —
+    and the next autosave wrote it, deleting the current frame's
+    annotations. That is the very failure the per-frame schema exists
+    to prevent. The controller now asks the host to drop the stack
+    (`resetHistory`) whenever it loads a frame — on a navigation
+    (another frame's label) and on a reload (the renamed document,
+    whose snapshots still carry the old class name). The rename itself
+    is not in the history, so dropping the stack does not make it
+    un-undoable: it never was.
   - **The harness names the phase it is in.** A CDP error says which
     command failed, not which step of the run failed in, and node reports
     a top-level-await rejection with the stack of the error's *creation*
