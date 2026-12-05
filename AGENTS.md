@@ -496,6 +496,19 @@ learn.
   [README.md](README.md#ipc-surface) and exercised from `frontend/src/`.
 - Frontend is vanilla-JS ES modules — no framework, no TypeScript. Match the existing
   `frontend/src/*.js` style (named exports, IIFE-free, no transpilation).
+- **Never hardcode a path separator.** `extensions/labeler/labeler.mbt` joins
+  paths with `join_path`, which used to hardcode `"\\"`. That is right on
+  Windows and wrong on Linux: there the joined name became a single filename
+  with a backslash in it, so every op that read a file by a joined path found
+  nothing — `scan_classes` answered with the built-in seed list, `list_images`
+  handed out unusable paths, the exporters found no labels. The separator now
+  follows the style of the folder it is given (backslash in the folder means a
+  Windows path, otherwise POSIX), the same rule `image_path_to_label_path`,
+  `video_path_to_label_path` and `derive_label_dir_from_media_dir` already use.
+  `app_moui/disk_io.mbt` has its own `join_path` with the same rule.
+  **This class of bug is invisible on Windows** — the CI's `test (windows)`
+  job and the `test (ubuntu, native)` job run the identical command on the
+  identical code, and only the ubuntu one goes red.
 - **Run `moon fmt` before committing, and always bare — never with path
   arguments.** `moon fmt app/foo.mbt` still reflows the *entire package*, not
   just that file (hit in Phase 5.22: asking to format one file produced 777

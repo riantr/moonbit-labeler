@@ -597,11 +597,30 @@ fn ext_of(name : String) -> String {
 }
 
 ///|
+/// Join a folder and a name with exactly one separator.
+///
+/// The separator follows the style the folder already uses -- the same
+/// rule the label-path helpers apply (`image_path_to_label_path`,
+/// `video_path_to_label_path`, `derive_label_dir_from_media_dir`): a
+/// backslash in the folder means a Windows path, anything else means a
+/// POSIX path. A folder that already ends with a separator gets none
+/// added.
+///
+/// This used to hardcode "\\". That is right on Windows and wrong
+/// everywhere else: on Linux the joined name became a single filename
+/// with a backslash in it, so every op that reads a file by a joined
+/// path found nothing. The class scan of a dataset showed it first --
+/// `scan_classes` read `<label dir>\<name>.json`, missed every file,
+/// and silently answered with the built-in seed list. The same hole
+/// sat under `list_images`, `list_videos`, `load_classes` and the
+/// batch exporters.
 fn join_path(folder : String, name : String) -> String {
   if folder.has_suffix("/") || folder.has_suffix("\\") {
     folder + name
-  } else {
+  } else if folder.contains("\\") {
     folder + "\\" + name
+  } else {
+    folder + "/" + name
   }
 }
 

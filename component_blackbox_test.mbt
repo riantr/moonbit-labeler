@@ -710,17 +710,17 @@ async test "component: scan_classes finds the classes of a Video@X dataset" {
     e => fail("scan_classes raised: " + e.to_string())
   }
   // The reported folder must be the label folder, not the video folder.
-  let reported_dir = match reply {
-    { "label_dir": String(s), "classes": Array(arr), .. } => {
-      // Both classes of the per-frame set must be counted, and counted
-      // once each.
-      assert_eq(class_count_of(arr, "widget"), 1)
-      assert_eq(class_count_of(arr, "gadget"), 1)
-      s
-    }
+  // This is asserted first, so a failure names the folder that was
+  // scanned instead of only the missing class.
+  let (reported_dir, classes) = match reply {
+    { "label_dir": String(s), "classes": Array(arr), .. } => (s, arr)
     _ => fail("scan_classes reply shape wrong: " + reply.stringify())
   }
   assert_eq(reported_dir, label_dir)
+  // Both classes of the per-frame set must be counted, and counted
+  // once each.
+  assert_eq(class_count_of(classes, "widget"), 1)
+  assert_eq(class_count_of(classes, "gadget"), 1)
   // The same op, asked about the *video file* rather than its folder,
   // must resolve to the same label folder.
   let file_reply = @labeler.dispatch_op("scan_classes", {
