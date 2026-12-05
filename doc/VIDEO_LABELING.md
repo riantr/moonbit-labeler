@@ -309,7 +309,9 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
   真正落盘的用例，跑 `scan_classes` 扫一个 `Video@demo` / `Label@demo`
   目录树，断言它把视频自己用的类别数出来、并且报的是标签目录。
 - `tests/stdio/video_stdio_blackbox.test.mjs` —— 通过真实 `--stdio` 桥跑完整链路：
-  逐帧隔离、`annotated_frames`、磁盘上的 `frame_labels` 形状。CI 装了 ffmpeg，
+  逐帧隔离、`annotated_frames`、磁盘上的 `frame_labels` 形状，以及**视频数据集的
+  类别扫描**（`scan_classes` / `load_classes` 必须读到 `Label@<name>`，并把视频
+  自己的类别数出来；批量导出仍然跳过视频文档）。CI 装了 ffmpeg，
   因此带 `--expect-ffmpeg` 参数运行，会额外断言抽帧成功。
 - `frontend/qa/video_controller_blackbox.test.mjs` —— 前端那一半：帧隔离、
   "复制到下一帧"保留 id 但不共享坐标、已标注帧列表与覆盖率读数、
