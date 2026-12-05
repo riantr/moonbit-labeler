@@ -231,6 +231,14 @@ export function createVideoController(deps) {
       // on the new frame (the backend drops such a binding, so it would
       // vanish without a trace).
       //
+      // The selection belongs to the label that was on screen too: an
+      // id that is not on the new frame leaves the Delete button
+      // enabled for an annotation that is not there, and pressing it
+      // would mark the document dirty without deleting anything. (A
+      // copied frame shares the object ids, so the selection would
+      // follow the copy -- the delete would then hit the copy, not the
+      // frame the user selected it on.)
+      //
       // The draft is cleared here, before the read, so the stale
       // vertices disappear the moment the user navigates -- not when
       // the read happens to come back.
@@ -238,7 +246,7 @@ export function createVideoController(deps) {
       // A *reload* is not a navigation -- it re-reads the frame the app
       // is already on -- so it must not throw away what the user is
       // drawing.
-      setState({ draftPoints: [], bindingFromId: null });
+      setState({ draftPoints: [], bindingFromId: null, selectedId: null });
       renderAnnotations();
     }
     // The undo stack holds snapshots of the label that was on screen, and

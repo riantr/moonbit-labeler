@@ -245,6 +245,10 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
 `bindingFromId`。但**重读**（改名之后的 `reloadCurrentFrame`）不是导航——
 它读的就是屏幕上那一帧——所以不能清，否则会把用户正在画的东西扔掉。
 
+同一个道理，选中项（`selectedId`）也属于它被选中的那一帧：**复制到下一帧**
+会保留 id，所以不重置的话选中项会跟着复制走，"删除"删掉的是复制品而不是
+用户选中的那一帧。导航时一起清掉。
+
 切帧本身在离开当前帧之前会先 flush（`selectFrame` 里的
 `await flushCurrentFrame()`），所以刚画完就切帧不会丢标注：那一帧先落盘，
 再切。

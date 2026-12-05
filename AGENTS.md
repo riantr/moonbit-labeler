@@ -653,6 +653,17 @@ learn.
     whose snapshots still carry the old class name). The rename itself
     is not in the history, so dropping the stack does not make it
     un-undoable: it never was.
+  - **The selection belongs to the frame it was made on** — the video
+    path clears `selectedId` on a navigation for the same reason. It
+    matters because a *copied* frame shares the object ids: without the
+    reset, the selection followed the copy and the Delete button hit
+    the copy rather than the frame the user selected it on.
+    **The image path still leaves a stale `selectedId`** after
+    `loadLabelFor` — the Delete button stays enabled for an annotation
+    that is no longer on screen, and pressing it marks the document
+    dirty without deleting anything. That is a pre-existing app-wide
+    wart (it is not video-specific), recorded here rather than changed
+    under a video-feature commit.
   - **The harness names the phase it is in.** A CDP error says which
     command failed, not which step of the run failed in, and node reports
     a top-level-await rejection with the stack of the error's *creation*

@@ -569,6 +569,7 @@ test("a frame switch drops a half-drawn polygon and a pending binding", async ()
   // first endpoint of a binding.
   state.draftPoints = [[10, 10], [20, 20]];
   state.bindingFromId = "obj_a";
+  state.selectedId = "obj_a";
 
   await controller.selectFrame(9);
 
@@ -581,6 +582,11 @@ test("a frame switch drops a half-drawn polygon and a pending binding", async ()
     state.bindingFromId,
     null,
     "the pending binding did not survive the frame switch",
+  );
+  assert.equal(
+    state.selectedId,
+    null,
+    "the selection belongs to the frame it was made on",
   );
 });
 
@@ -595,6 +601,7 @@ test("re-reading the current frame keeps the gesture in progress", async () => {
   // the user is drawing.
   state.draftPoints = [[10, 10], [20, 20]];
   state.bindingFromId = "obj_a";
+  state.selectedId = "obj_a";
 
   await controller.reloadCurrentFrame();
 
@@ -607,6 +614,11 @@ test("re-reading the current frame keeps the gesture in progress", async () => {
     state.bindingFromId,
     "obj_a",
     "the pending binding survived the re-read",
+  );
+  assert.equal(
+    state.selectedId,
+    "obj_a",
+    "the selection survived the re-read",
   );
 });
 
