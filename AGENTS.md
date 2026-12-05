@@ -506,6 +506,12 @@ learn.
   Windows path, otherwise POSIX), the same rule `image_path_to_label_path`,
   `video_path_to_label_path` and `derive_label_dir_from_media_dir` already use.
   `app_moui/disk_io.mbt` has its own `join_path` with the same rule.
+  **The rule is a heuristic, and its blind spot is a POSIX directory whose
+  own name contains a backslash** — such a folder is read as a Windows
+  path. The three helpers named above share that blind spot, so this is a
+  deliberate, consistent trade-off rather than a one-off mistake: on POSIX
+  a directory name may legally contain a backslash, but no dataset layout
+  in this app uses one.
   **This class of bug is invisible on Windows** — the CI's `test (windows)`
   job and the `test (ubuntu, native)` job run the identical command on the
   identical code, and only the ubuntu one goes red.
