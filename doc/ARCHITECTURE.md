@@ -65,6 +65,8 @@ payloads in/out. Full list in [README.md](README.md#ipc-surface).
 | `list_images` | `ListImagesRequest → ListImagesReply` | Browse an image folder |
 | `read_image` | `ReadImageRequest → ReadImageReply` | Read a single image as base64 |
 | `read_thumb` | `ReadThumbRequest → ReadThumbReply` | Generate a thumbnail |
+| `decode_image` | `DecodeImageRequest → ReadImageReply` | riantr/moonbit_image codec round-trip |
+| `resize_image` | `ResizeImageRequest → ReadImageReply` | Nearest-neighbor resize |
 | `read_text` | `ReadTextRequest → ReadTextReply` | Read arbitrary text file (label source) |
 | `write_text` | `WriteTextRequest → WriteTextReply` | Write arbitrary text file |
 | `read_label` | `ReadLabelRequest → ReadLabelReply` | Read a JSON label |
@@ -75,13 +77,17 @@ payloads in/out. Full list in [README.md](README.md#ipc-surface).
 | `save_classes` | `SaveClassesRequest → SaveClassesReply` | Persist classes.json |
 | `load_classes` | `LoadClassesRequest → LoadClassesReply` | Read classes.json from a folder |
 | `load_classes_from_file` | `LoadClassesFromFileRequest → LoadClassesReply` | Read classes.json by absolute path |
+| `rename_class` | `RenameClassRequest → RenameClassReply` | Rename a class across the annotations that use it |
 | `list_videos` | `ListVideosRequest → ListVideosReply` | Browse a video folder |
 | `read_video_info` | `ReadVideoInfoRequest → ReadVideoInfoReply` | Probe via ffprobe |
 | `read_video_frame` | `ReadVideoFrameRequest → ReadVideoFrameReply` | ffmpeg frame grab |
-| `export_voc` | `ExportVocRequest → ExportReply` | Pascal VOC XML export |
-| `export_yolo` | `ExportYoloRequest → ExportReply` | YOLO TXT export |
-| `decode_image` | `DecodeImageRequest → ExportReply` | riantr/moonbit_image codec round-trip |
-| `resize_image` | `ResizeImageRequest → ExportReply` | Nearest-neighbor resize |
+| `read_video_label` | `ReadVideoLabelRequest → ReadVideoLabelReply` | The annotation set that applies to one frame |
+| `write_video_label` | `WriteVideoLabelRequest → WriteVideoLabelReply` | Write one frame's annotation set |
+| `export_voc_folder` | `ExportVocRequest → ExportReply` | Pascal VOC XML export |
+| `export_yolo_folder` | `ExportYoloRequest → ExportReply` | YOLO TXT export |
+| `import_voc_folder` | `ImportVocRequest → ImportReply` | Import Pascal VOC XML |
+| `import_yolo_folder` | `ImportYoloRequest → ImportReply` | Import YOLO TXT |
+| `import_coco_file` | `ImportCocoRequest → ImportReply` | Import a COCO JSON file |
 | `pick_folder` | `PickFolderRequest → PickFolderReply` | Native folder picker dialog |
 
 ## Data flow — read a label

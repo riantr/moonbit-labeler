@@ -176,6 +176,25 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
     The batch exporters share this derivation and are unaffected: a video
     document is still skipped, because `find_image_filename` only accepts
     image extensions (`clip_001.mp4` never matches an image).
+  - **A write to a frame must not touch a frame outside the set being edited.**
+    `merge_frame_set` (`video_label.mbt`) has to distinguish two ways the
+    default set can cover a frame:
+    - the default set **names** it (`frames: [12]`, or `[12, 24]`) — then it
+      is that frame's own set, and editing it in place is right: a shared
+      set is edited as a unit;
+    - the default set has an **empty** `frames` list and carries content —
+      then it is the legacy "applies to every frame" set, and editing it in
+      place would spray the edit over the whole video. Measured on the
+      packaged app: annotating frame 12 of such a document put the new
+      object on frame 20 as well. The default is now left alone and the
+      edited frame gets a set of its own.
+    The second case is the failure the per-frame schema exists to prevent,
+    and it is invisible on a document the app wrote itself (the app always
+    writes one set per frame, so its default set is empty and the case
+    never arises). It only shows on a legacy flat document — top-level
+    `infos`, no `frames` — which `doc/VIDEO_LABELING.md` §3.4 promises to
+    keep reading back unchanged. Reading is unchanged; **writing** is what
+    got fixed.
 - `frontend/`              — Vite + vanilla-JS UI. `src/main.js` orchestrates IPC + canvas + state;
   `dist/` is inlined into the exe at `proton_cli package` time.
 - `examples/`              — two consumer packages of THIS module (not separate modules, so

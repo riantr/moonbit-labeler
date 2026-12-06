@@ -26,7 +26,7 @@
 
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -278,6 +278,58 @@ function idsOf(labelText) {
   if (r.ok) {
     check("the batch export skips the video document", r.result.exported_count, 0);
   }
+
+  // ---- a legacy flat document must not leak across frames ----------
+  //
+  // The legacy flat shape (doc/VIDEO_LABELING.md section 3.4) is a
+  // document whose top level IS the default set. With no `frames` list
+  // it applies to EVERY frame -- so it reads back unchanged, which is
+  // what that section promises.
+  //
+  // But an EDIT must stay on the frame it was made on. When the write
+  // replaced that default set in place, the annotation drawn on frame
+  // 12 silently appeared on frame 20 as well, and the two frames could
+  // never differ -- the very failure the per-frame schema exists to
+  // prevent. This runs in CI, so the guard is not local-only.
+  const legacyDoc = {
+    img_name: "clip_001.mp4",
+    infos: [{ id: "obj_legacy", shape: "rect", type: "person", points: [[0, 0], [10, 10]] }],
+    bindings: [],
+  };
+  writeFileSync(labelFile, JSON.stringify(legacyDoc, null, 2));
+
+  r = await call("read_video_label", { path: videoPath, frame: 20 });
+  check(
+    "the legacy default applies to every frame",
+    idsOf(r.result.content),
+    ["obj_legacy"],
+  );
+
+  const edited = JSON.stringify({
+    img_name: "clip_001.mp4",
+    infos: [
+      { id: "obj_legacy", shape: "rect", type: "person", points: [[0, 0], [10, 10]] },
+      { id: "obj_new", shape: "rect", type: "person", points: [[20, 20], [30, 30]] },
+    ],
+    bindings: [],
+  });
+  r = await call("write_video_label", { path: videoPath, frame: 12, content: edited });
+  checkTrue("write_video_label accepts a frame of a legacy flat document", r.ok);
+
+  r = await call("read_video_label", { path: videoPath, frame: 12 });
+  check("the edited frame carries the new object", idsOf(r.result.content), ["obj_legacy", "obj_new"]);
+  r = await call("read_video_label", { path: videoPath, frame: 20 });
+  check(
+    "the edit does not leak onto the other frames",
+    idsOf(r.result.content),
+    ["obj_legacy"],
+  );
+  r = await call("read_video_label", { path: videoPath, frame: 20 });
+  check(
+    "only the edited frame counts as annotated",
+    r.result.annotated_frames,
+    [12],
+  );
 
   // ---- the media ops -----------------------------------------------
   r = await call("read_video_info", { path: videoPath });

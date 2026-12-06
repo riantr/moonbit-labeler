@@ -236,14 +236,24 @@ fn merge_frame_set(
     }
   }
   let default = sets[0]
-  let default_covers_frame = default.frames.contains(frame) ||
-    (
-      default.frames.length() == 0 &&
-      (default.infos.length() > 0 || default.bindings.length() > 0)
-    )
+  // The default set can cover the frame in two different ways, and they
+  // must be treated differently.
+  //
+  //  - it NAMES the frame (`frames: [12]`, or `[12, 24]`): then it is
+  //    that frame's own set, and editing it in place keeps the edit
+  //    inside the frames it names;
+  //
+  //  - it has an empty `frames` list and carries content: then it is the
+  //    legacy "applies to every frame" set. Editing it in place would
+  //    spray the edit over the whole video -- the annotation made on
+  //    frame 12 would silently appear on frame 20 too, and the two
+  //    frames could never differ. That is the very failure the per-frame
+  //    schema exists to prevent, so the default is left alone and the
+  //    edited frame gets a set of its own.
+  let default_names_frame = default.frames.contains(frame)
   for j in 0..<sets.length() {
     if j == 0 {
-      if default_covers_frame {
+      if default_names_frame {
         out.push({ frames: default.frames, infos, bindings, })
       } else {
         out.push(default)
@@ -253,7 +263,7 @@ fn merge_frame_set(
     }
   }
   // The frame had no set of its own, so it gets one.
-  if !default_covers_frame {
+  if !default_names_frame {
     out.push({ frames: [frame], infos, bindings, })
   }
   out

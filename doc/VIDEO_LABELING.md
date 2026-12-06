@@ -65,8 +65,11 @@
 
 - 顶层的 `infos` / `bindings` / `frames` 组成**默认集**，永远是第一个集合。
   默认集 `frames` 为空表示"适用于所有帧"；非空表示"只适用于这些帧"。
-- `frame_labels` 里每一项是**按帧集**。一个帧最多属于一个按帧集；
-  投影时按帧集优先于默认集。
+- `frame_labels` 里每一项是**按帧集**。投影时按帧集优先于默认集。
+  应用自己写出的文档，一个帧只属于一个按帧集；但**读**的时候重叠的集合
+  不会报错——**第一个命中的按帧集赢**（`project_frame_set` 从前往后扫）。
+  手工编辑过的文件如果让两个集合都覆盖同一帧，靠前的那个说了算，
+  靠后的那个对那一帧永远不会被看到。
 - **向后兼容**：早期版本写出的"扁平单集合"文件，顶层就是默认集，
   `frames` 列了哪些帧就适用于哪些帧——读出来行为完全一致，不需要迁移。
 
@@ -116,6 +119,28 @@ state.annotatedFrames    // 该视频已标注的帧号列表（时间轴打点�
 
 关键点在后端：合并逻辑在 `merge_video_frame_label`，前端不碰文档结构。
 
+**写一帧会动到哪些帧？** 取决于该帧属于哪个集合：
+
+| 该帧的标注来自 | 写一帧的后果 |
+|---|---|
+| 一个只含它自己的按帧集 | 只改这一帧 |
+| 一个**共享**集合（`frames: [12, 24]`） | 整个集合一起改——共享集合是**按整体**编辑的 |
+| 默认集，且它**列出了**这个帧（`frames: [12]`） | 同上，整个默认集一起改 |
+| 默认集，且它 `frames` 为空（"适用于所有帧"） | **只有这一帧改**：默认集原样保留，被编辑的帧拿到自己的集合 |
+
+最后一行是刻意的。早先的实现在这里**就地改写默认集**，于是：
+
+> 在一个旧版扁平文档（顶层 `infos`、没有 `frames`）上，给第 12 帧画一个框，
+> 这个框会**悄悄出现在第 20 帧上**——而这正是按帧 schema 存在的理由：
+> 两帧永远无法不同。
+
+所以现在默认集不再被就地改写：被编辑的帧得到自己的 `frame_labels` 条目，
+其它帧继续投影默认集原来的内容。读旧文档的行为不变（§3.4 的向后兼容承诺
+仍然成立），改的是**写**。
+
+> 被编辑的帧因此出现在 `annotated_frames` 里；没被编辑的帧不算——
+> 默认集代表的帧数无法枚举。
+
 ### 4.3 "复制到下一帧"
 
 ```
@@ -145,10 +170,13 @@ click 工具栏"复制到下一帧"
 | Op                 | Request                                     | Reply                                                        |
 |--------------------|---------------------------------------------|--------------------------------------------------------------|
 | `list_videos`      | `{ path, extensions? }`                     | `{ folder, videos: VideoEntry[] }`                           |
-| `read_video_info`  | `{ path }`                                  | `{ path, durationMs, fps, width, height, frameCount, codec, ok, error, message }` |
+| `read_video_info`  | `{ path }`                                  | `{ path, duration_ms, fps, width, height, frame_count, codec, ok, error, message }` |
 | `read_video_frame` | `{ path, frame, quality? }`                 | `{ path, frame, base64, mime, width, height, ok, error, message }` |
-| `read_video_label` | `{ path, frame }`                           | `{ path, labelPath, found, content, annotatedFrames, setCount }` |
-| `write_video_label`| `{ path, frame, content }`                  | `{ path, labelPath, bytes, setCount }`                       |
+| `read_video_label` | `{ path, frame }`                           | `{ path, label_path, found, content, annotated_frames, set_count }` |
+| `write_video_label`| `{ path, frame, content }`                  | `{ path, label_path, bytes, set_count }`                     |
+
+> 字段名是 **snake_case**（`ToJson` 直接序列化结构体字段名），前端读的就是
+> `label_path` / `annotated_frames` / `set_count`。
 
 `VideoEntry` 字段：
 
@@ -157,13 +185,17 @@ click 工具栏"复制到下一帧"
   "name": "clip_001.mp4",   // 文件名
   "path": "D:/.../clip_001.mp4",
   "ext": ".mp4",
-  "sizeBytes": 12345678     // 用于排序/筛选
+  "size_bytes": 12345678    // 用于排序/筛选
 }
 ```
 
 `read_video_label` 的 `content` 是**该帧的投影结果**（一个普通标注文档，
-`frames` 固定为 `[frame]`），不是整个视频文档；`annotatedFrames` 是该视频
-所有已标注帧号的升序数组；`setCount` 是集合总数（默认集 + 按帧集），仅供诊断。
+`frames` 固定为 `[frame]`），不是整个视频文档；`annotated_frames` 是该视频
+所有已标注帧号的升序数组；`set_count` 是集合总数（默认集 + 按帧集），仅供诊断。
+
+> **`annotated_frames` 统计所有集合里被列出的帧号**（默认集和按帧集都算）。
+> 默认集若 `frames` 为空（"适用于所有帧"），它代表的帧数无法枚举，所以一个
+> 都不计入——这样的文档一开始会报告 0 个已标注帧，时间轴也就没有打点。
 
 > 注：本实现 **不缓存**抽帧结果。每次切帧都过 ffmpeg 抽一张 JPG。
 > 后续要快可以加 `frame_cache` op + 本地 JPEG 目录缓存。
@@ -302,16 +334,20 @@ ffmpeg -loglevel error -ss <seconds> -i <video> -frames:v 1 -q:v <q> -y <out.jpg
 ## 9. 测试
 
 - `extensions/labeler/video_label_test.mbt` —— 帧隔离、合并语义、旧扁平格式兼容、
-  `frame_labels` 在归一化后存活、悬空 binding 被丢弃（15 个）。
+  `frame_labels` 在归一化后存活、悬空 binding 被丢弃（17 个）。其中两个用例盯着
+  §4.2 那张表的最后一行：**旧版扁平文档（顶层 `infos`、没有 `frames`）上写一帧，
+  那次编辑必须留在那一帧**——默认集原样保留，被编辑的帧拿到自己的集合。
 - `extensions/labeler/video_op_test.mbt` —— dispatcher 公布了这些 op。
 - `component_blackbox_test.mbt` —— 标签目录的推导（`derive_label_dir_from_media_dir`）：
   `Image@X` 与 `Video@X` 都映射到 `Label@X`，扁平布局保持原样；还有一个
   真正落盘的用例，跑 `scan_classes` 扫一个 `Video@demo` / `Label@demo`
   目录树，断言它把视频自己用的类别数出来、并且报的是标签目录。
 - `tests/stdio/video_stdio_blackbox.test.mjs` —— 通过真实 `--stdio` 桥跑完整链路：
-  逐帧隔离、`annotated_frames`、磁盘上的 `frame_labels` 形状，以及**视频数据集的
+  逐帧隔离、`annotated_frames`、磁盘上的 `frame_labels` 形状，**视频数据集的
   类别扫描**（`scan_classes` / `load_classes` 必须读到 `Label@<name>`，并把视频
-  自己的类别数出来；批量导出仍然跳过视频文档）。CI 装了 ffmpeg，
+  自己的类别数出来；批量导出仍然跳过视频文档），以及**旧版扁平文档不串帧**
+  （顶层 `infos`、没有 `frames`：写第 12 帧之后，第 20 帧必须还是原来的内容）。
+  CI 装了 ffmpeg，
   因此带 `--expect-ffmpeg` 参数运行，会额外断言抽帧成功。
 - `frontend/qa/video_controller_blackbox.test.mjs` —— 前端那一半：帧隔离、
   "复制到下一帧"保留 id 但不共享坐标、已标注帧列表与覆盖率读数、

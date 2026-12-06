@@ -244,6 +244,55 @@ test "merging adds a set for a frame outside a legacy default set" {
 }
 
 ///|
+test "merging keeps the edit on the frame of a legacy default that applies to every frame" {
+  // The legacy flat document with no `frames` list: its top level IS the
+  // default set, and an empty `frames` means "applies to every frame".
+  //
+  // Editing frame 12 must not spray the edit over the whole video. The
+  // default keeps what it carried, and frame 12 gets a set of its own --
+  // otherwise the annotation drawn on frame 12 would silently appear on
+  // frame 20 as well, and the two frames could never differ. That is
+  // the very failure the per-frame schema exists to prevent.
+  let doc = Json::object(
+    Map::from_array([
+      ("img_name", Json::string("clip_001.mp4")),
+      ("infos", Json::array([test_info("obj_a", 1.0)])),
+      ("bindings", Json::array([])),
+    ]),
+  )
+  let merged = merge_video_frame_label(doc, 12, set_doc("obj_z", 3.0))
+  // The edited frame carries the edit.
+  assert_eq(doc_info_ids(video_frame_label(merged, 12)), ["obj_z"])
+  // Every other frame keeps the default's own content -- no leak.
+  assert_eq(doc_info_ids(video_frame_label(merged, 20)), ["obj_a"])
+  assert_eq(doc_info_ids(video_frame_label(merged, 999)), ["obj_a"])
+  // The default set itself is untouched.
+  assert_eq(doc_info_ids(merged), ["obj_a"])
+  // And the edited frame is the one that counts as annotated.
+  assert_eq(video_annotated_frames(merged), [12])
+}
+
+///|
+test "merging two frames of a legacy default gives each its own set" {
+  // The same fix, composed: a second frame of the same legacy document
+  // must not disturb the first one, and the frames nobody touched keep
+  // the default's content.
+  let doc = Json::object(
+    Map::from_array([
+      ("img_name", Json::string("clip_001.mp4")),
+      ("infos", Json::array([test_info("obj_a", 1.0)])),
+      ("bindings", Json::array([])),
+    ]),
+  )
+  let merged = merge_video_frame_label(doc, 12, set_doc("obj_z", 3.0))
+  let merged = merge_video_frame_label(merged, 20, set_doc("obj_y", 40.0))
+  assert_eq(doc_info_ids(video_frame_label(merged, 12)), ["obj_z"])
+  assert_eq(doc_info_ids(video_frame_label(merged, 20)), ["obj_y"])
+  assert_eq(doc_info_ids(video_frame_label(merged, 30)), ["obj_a"])
+  assert_eq(video_annotated_frames(merged), [12, 20])
+}
+
+///|
 test "merging is idempotent for the same frame" {
   let once = merge_video_frame_label(empty_doc(), 7, set_doc("obj_a", 1.0))
   let twice = merge_video_frame_label(once, 7, set_doc("obj_a", 1.0))
