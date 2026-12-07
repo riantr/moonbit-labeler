@@ -1286,6 +1286,18 @@ async fn op_write_label(req : WriteLabelRequest) -> WriteLabelReply {
 /// `fallback_classes` so the UI still has something to pick from.
 #warnings("-unused_value")
 async fn op_scan_classes(req : ScanClassesRequest) -> ScanClassesReply {
+  // PROBE ONLY -- this is the exact code that was removed, restored so
+  // the new regression test can be observed failing on Linux.
+  let dbg = "C:\\Windows\\Temp\\moonbit-labeler-scan-classes.log"
+  @fs.write_text(dbg, "", create_mode=@fs.CreateOrTruncate) catch {
+    _ => ()
+  }
+  async fn log(s : String) {
+    @fs.write_text(dbg, s + "\n", append=true, create_mode=@fs.OpenOrCreate) catch {
+      _ => ()
+    }
+  }
+  log("=== scan_classes start ===")
   // image_path can be either a directory (e.g. `D:/x/Image@Foo`) or a file
   // (e.g. `D:/x/Image@Foo/1800003_0.jpg`). Handle both: if it's a directory
   // whose name starts with `Image@` or `Video@`, swap it for the sibling
