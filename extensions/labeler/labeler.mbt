@@ -1294,28 +1294,7 @@ async fn op_scan_classes(req : ScanClassesRequest) -> ScanClassesReply {
     Some(p) if p.length() > 0 => derive_label_dir_for_scan(p)
     _ => ""
   }
-  let dbg = "C:\\Windows\\Temp\\moonbit-labeler-scan-classes.log"
-  // Initialize log file. TruncateExisting is the default but we want to make
-  // sure the file exists for subsequent appends.
-  @fs.write_text(dbg, "", create_mode=@fs.CreateOrTruncate) catch {
-    _ => ()
-  }
-  async fn log(s : String) {
-    @fs.write_text(dbg, s + "\n", append=true, create_mode=@fs.OpenOrCreate) catch {
-      _ => ()
-    }
-  }
-  log("=== scan_classes start ===")
-  log(
-    "req.image_path=" +
-    (match req.image_path {
-      Some(p) => p
-      None => "<none>"
-    }),
-  )
-  log("derived label_dir='" + label_dir + "'")
   if label_dir == "" || !@fs.exists(label_dir) {
-    log("label_dir empty or missing -> fallback")
     let classes : Array[ClassInfo] = []
     for c in fallback_classes {
       classes.push({ name: c, count: 0, color: "", })
@@ -1323,35 +1302,19 @@ async fn op_scan_classes(req : ScanClassesRequest) -> ScanClassesReply {
     return { label_dir, classes, }
   }
   let names = @fs.readdir(label_dir, include_hidden=false, sort=false) catch {
-    err => {
-      log("readdir failed: " + err.to_string())
-      []
-    }
+    _ => []
   }
-  log("readdir returned " + names.length().to_string() + " entries")
   let items : Array[(String, String)] = []
   for name in names {
     if !lower(name).has_suffix(".json") {
       continue
     }
     let full = join_path(label_dir, name)
-    let data = @fs.read_binary(full) catch {
-      err => {
-        log("read_file failed for " + name + ": " + err.to_string())
-        continue
-      }
-    }
-    let text = @utf8.decode(data) catch {
-      err => {
-        log("decode failed for " + name + ": " + @debug.to_string(err))
-        continue
-      }
-    }
+    let data = @fs.read_binary(full) catch { _ => continue }
+    let text = @utf8.decode(data) catch { _ => continue }
     items.push((full, text))
   }
   let entries = aggregate_label_entries(items)
-  log("distinct classes found: " + entries.length().to_string())
-  log("returning " + entries.length().to_string() + " entries")
   { label_dir, classes: entries, }
 }
 

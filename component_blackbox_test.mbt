@@ -737,6 +737,82 @@ async test "component: scan_classes finds the classes of a Video@X dataset" {
 }
 
 ///|
+async test "component: scan_classes leaves no stray file in the working directory" {
+  // The class scan used to append to a hardcoded
+  // "C:\Windows\Temp\moonbit-labeler-scan-classes.log".
+  //
+  // On Windows that path is absolute, and writing there needs admin
+  // rights, so every write failed silently. On POSIX the very same
+  // string is RELATIVE, so the scan dropped a file whose name contains
+  // backslashes into the process's working directory instead -- and the
+  // ubuntu CI job runs this op through `moon test`, so every CI run
+  // littered the checkout.
+  //
+  // The scan has to leave the working directory exactly as it found it.
+  let root = "_build/scan_classes_no_litter_test"
+  rm_rf(root)
+  let video_dir = root + "/Video@demo"
+  let label_dir = root + "/Label@demo"
+  @fs.mkdir(video_dir, recursive=true) catch {
+    e => fail("test setup: mkdir video_dir failed: " + e.to_string())
+  }
+  @fs.mkdir(label_dir, recursive=true) catch {
+    e => fail("test setup: mkdir label_dir failed: " + e.to_string())
+  }
+  @fs.write_text(
+    label_dir + "/clip_001.json",
+    "{\"img_name\":\"clip_001.mp4\",\"infos\":[{\"id\":\"obj_a\",\"shape\":\"rect\"," +
+    "\"type\":\"widget\",\"points\":[[0,0],[10,10]]}],\"bindings\":[]}",
+    create_mode=@fs.CreateOrTruncate,
+  ) catch {
+    e => fail("test setup: write label failed: " + e.to_string())
+  }
+  let before = cwd_entry_names()
+  let reply = @labeler.dispatch_op("scan_classes", {
+    "image_path": root + "/Video@demo",
+  }) catch {
+    e => fail("scan_classes raised: " + e.to_string())
+  }
+  // The scan really ran, and really read the label folder -- otherwise
+  // the check below would pass on an op that did nothing.
+  let reported_dir = match reply {
+    { "label_dir": String(s), .. } => s
+    _ => fail("scan_classes reply shape wrong: " + reply.stringify())
+  }
+  assert_eq(reported_dir, label_dir)
+  let after = cwd_entry_names()
+  // The artifact the old code left behind, by name. This has to be an
+  // absolute check rather than a before/after diff: the sibling test
+  // above runs a scan of its own, so by the time this test starts, the
+  // stray file is ALREADY in the working directory and a diff would
+  // see nothing new.
+  for name in after {
+    assert_false(
+      name.contains("scan-classes"),
+      msg="scan_classes left a debug log in the working directory: " + name,
+    )
+  }
+  // And the scan itself must not write anything into the working
+  // directory: every entry that is there afterwards was there before.
+  for name in after {
+    assert_true(
+      before.contains(name),
+      msg="scan_classes left a file behind in the working directory: " + name,
+    )
+  }
+  rm_rf(root)
+}
+
+///|
+/// The names in the process's working directory. `.` is resolved against
+/// it, so this behaves the same on Windows and on POSIX.
+async fn cwd_entry_names() -> Array[String] {
+  @fs.readdir(".", include_hidden=false, sort=false) catch {
+    e => fail("cannot list the working directory: " + e.to_string())
+  }
+}
+
+///|
 /// The count the class scan reports for one class name, or -1 when the
 /// class is not in the list at all.
 fn class_count_of(classes : Array[Json], name : String) -> Int32 {

@@ -195,6 +195,22 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
     `infos`, no `frames` — which `doc/VIDEO_LABELING.md` §3.4 promises to
     keep reading back unchanged. Reading is unchanged; **writing** is what
     got fixed.
+  - **A hardcoded path that only exists on Windows is a trap, not a
+    fallback.** `op_scan_classes` used to append a debug trace to
+    `C:\Windows\Temp\moonbit-labeler-scan-classes.log`. On Windows that
+    path is *absolute* and writing there needs admin rights, so every
+    write failed silently — invisible, and the log was never read
+    either. On POSIX the very same string is **relative**: the scan
+    dropped a file whose name contains backslashes into the process's
+    working directory. The ubuntu CI job runs this op through
+    `moon test`, so every CI run created that file in the checkout.
+    The trace is gone; the op reports what it found through its reply.
+    The general trap: a path that is absolute on one platform and
+    relative on another fails in *opposite* ways on each, so "it fails
+    safely" on Windows says nothing about POSIX. `component_blackbox_test.mbt`
+    now pins "the scan leaves the working directory untouched" — by name,
+    because a sibling test runs a scan of its own and a before/after
+    diff would see the stray file in both snapshots.
 - `frontend/`              — Vite + vanilla-JS UI. `src/main.js` orchestrates IPC + canvas + state;
   `dist/` is inlined into the exe at `proton_cli package` time.
 - `examples/`              — two consumer packages of THIS module (not separate modules, so
