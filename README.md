@@ -43,10 +43,10 @@ runnable binaries are attached to the release.
 
 | Asset | Size | What it is |
 |---|---:|---|
-| [`moonbit-labeler-0.2.19-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.19/moonbit-labeler-0.2.19-bundle.exe) | 247 MiB | One file — a self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle. Run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
-| [`moonbit-labeler-0.2.19.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.19/moonbit-labeler-0.2.19.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
+| [`moonbit-labeler-0.2.20-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20-bundle.exe) | 247 MiB | One file — a self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle. Run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
+| [`moonbit-labeler-0.2.20.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
 
-Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.19>
+Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.20>
 
 Both are **Windows x86-64** and self-contained: unzip (or just run the
 bundle) on any Windows 10+ machine and double-click `moonbit-labeler.exe`.
@@ -78,7 +78,7 @@ proton_cli package --format app
 # Output: target\proton-dist\moonbit-labeler\moonbit-labeler.exe
 
 # Ship it: zip the staged directory (see "Build & run" for why not `tar -a`)
-python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.19.zip
+python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.20.zip
 ```
 
 `moon update` refreshes the local registry index. It does **not** change the
@@ -353,7 +353,7 @@ script:
 
 ```powershell
 proton_cli package --format app          # stage the app only
-python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.19.zip
+python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.20.zip
 ```
 
 `scripts/make_zip.py` is used rather than the obvious one-liners,
@@ -391,11 +391,11 @@ moon install riantr/LunaPack@0.1.31     # native build -> ~/.moon/bin/LunaPack.e
 proton_cli package --format app         # stage the app first
 LunaPack bundle `
   -i target/proton-dist/moonbit-labeler/moonbit-labeler.exe `
-  -o target/proton-dist/moonbit-labeler-0.2.19-bundle.exe `
+  -o target/proton-dist/moonbit-labeler-0.2.20-bundle.exe `
   --Files target/proton-dist/moonbit-labeler `
   --compression-method lz4 `
-  --name moonbit-labeler --version 0.2.19
-LunaPack verify target/proton-dist/moonbit-labeler-0.2.19-bundle.exe
+  --name moonbit-labeler --version 0.2.20
+LunaPack verify target/proton-dist/moonbit-labeler-0.2.20-bundle.exe
 ```
 
 Two things matter here. The `bundle` **subcommand** is used, never the
@@ -408,29 +408,29 @@ produces carries the payload but does not start on its own.
 Any bundle can be inspected without unpacking it:
 
 ```powershell
-LunaPack info target/proton-dist/moonbit-labeler-0.2.19-bundle.exe
+LunaPack info target/proton-dist/moonbit-labeler-0.2.20-bundle.exe
 ```
 
 ### What is inside the bundle
 
-244 entries, 438,901,428 bytes uncompressed; lz4 stores them in 247 MiB.
+244 entries, 438,921,108 bytes uncompressed; lz4 stores them in 247 MiB.
 Our own code is 0.8% of that.
 
-The sizes below are measured from the **published 0.2.19 asset**. Its three
-Windows binaries (`moonbit-labeler.exe`, `cef_process.exe` and
-`proton-package.json`) are rebuilt on the release runner, so they differ
-from a local build by a few kilobytes — and the manifest embeds the
-runner's own output path. Every other file is byte-identical across
-machines.
+The sizes below are measured from a **local Proton 0.11.1 staging**
+(`proton_cli package --release --format app`). The published asset is
+rebuilt on the release runner, so its three Windows binaries
+(`moonbit-labeler.exe`, `cef_process.exe` and `proton-package.json`) differ
+by a few kilobytes — and the manifest additionally embeds the runner's own
+output path. Every other file is byte-identical across machines.
 
-**Root (19 entries, 358,973,751 B)** — the application and the CEF runtime:
+**Root (19 entries, 358,992,745 B)** — the application and the CEF runtime:
 
 | File | Size | What it is |
 |---|---:|---|
-| `moonbit-labeler.exe` | 3,515,392 | the application itself |
-| `proton-package.json` | 551 | Proton's package manifest (the app reads its resource dir from it) |
+| `moonbit-labeler.exe` | 3,532,800 | the application itself |
+| `proton-package.json` | 601 | Proton's package manifest (the app reads its resource dir from it) |
 | `proton-update-version` | 7 | Proton's update-check stamp |
-| `cef_process.exe` | 645,120 | CEF's renderer subprocess |
+| `cef_process.exe` | 646,656 | CEF's renderer subprocess |
 | `libcef.dll` | 275,751,424 | the CEF/Chromium runtime — 62.8% of the whole payload |
 | `chrome_elf.dll` | 2,785,280 | Chromium's own ELF shim |
 | `d3dcompiler_47.dll` | 4,741,488 | DirectX shader compiler |
@@ -447,12 +447,12 @@ machines.
 | `chrome_200_percent.pak` | 1,197,075 | Chromium resources at 200% scaling |
 | `v8_context_snapshot.bin` | 740,048 | V8 startup snapshot |
 
-**`Resources/` (225 files, 79,927,677 B)** — the resource directory the
+**`Resources/` (225 files, 79,928,363 B)** — the resource directory the
 app entry resolves against, plus the CEF locale packs:
 
 | File | Size | What it is |
 |---|---:|---|
-| `Resources/frontend/dist/index.html` | 146,443 | the whole frontend — Vite inlines the JS and CSS into one file |
+| `Resources/frontend/dist/index.html` | 147,129 | the whole frontend — Vite inlines the JS and CSS into one file |
 | `Resources/locales/*.pak` | 50,881,875 | 220 files: 55 locales × {plain, feminine, masculine, neuter} |
 | `Resources/resources.pak` | 16,130,228 | the CEF resource bundle again |
 | `Resources/icudtl.dat` | 10,876,560 | the ICU data again |
@@ -579,14 +579,14 @@ The backend is published to mooncakes.io, so another MoonBit project can
 depend on it without the CEF runtime and without this source tree:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.19
+moon add riantr/moonbit_labeler@0.2.20
 ```
 
 which pins the dependency in `moon.mod`:
 
 ```
 import {
-  "riantr/moonbit_labeler@0.2.19",
+  "riantr/moonbit_labeler@0.2.20",
 }
 ```
 
@@ -687,7 +687,7 @@ checks, builds and runs them:
 
 ```sh
 examples/consumer/run.sh          # the version in moon.mod, or the latest published one
-examples/consumer/run.sh 0.2.19   # a specific version
+examples/consumer/run.sh 0.2.20   # a specific version
 ```
 
 The `consumer (published package, ubuntu, native)` CI job runs exactly

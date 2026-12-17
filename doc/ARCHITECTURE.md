@@ -28,7 +28,7 @@ The IPC bridge is bidirectional JSON-RPC over the V8↔C FFI.
 ## Module dependency tree
 
 ```
-moon.mod  (riantr/moonbit_labeler@0.2.19)
+moon.mod  (riantr/moonbit_labeler@0.2.20)
   ├── moonbit-community/proton@0.11.1          (CEF runtime)
   ├── moonbit-community/proton_contract@0.11.1 (typed IPC contract)
   ├── riantr/moonbit_image@0.3.14              (BMP/QOI/TGA/PNG/GIF/JPEG/ICO/TIFF)

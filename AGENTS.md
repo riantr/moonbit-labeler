@@ -249,7 +249,7 @@ Run all from the project root (`D:\src\MiniMax\Projects\MoonBit\moonbit-labeler`
   0.10.1. **0.11.x changed one field: `frontend.before_dev` is now an object
   `{ "program": ..., "args": [...] }` instead of a shell string** — see
   "Proton 0.11.1 (2026-12-05)" below.)
-- `moon.mod`               — `riantr/moonbit_labeler` v0.2.19, depends on `moonbit-community/proton@0.11.1`,
+- `moon.mod`               — `riantr/moonbit_labeler` v0.2.20, depends on `moonbit-community/proton@0.11.1`,
   `proton_contract@0.11.1`, and `riantr/moonbit_image@0.3.14`.
   The async runtime is **not** a declared dependency any more: it comes from the
   toolchain's builtin `moonbitlang/core` module, so `moonbitlang/core/async` is

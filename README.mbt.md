@@ -20,17 +20,17 @@ schema variant, not a domain requirement.
 
 **This module is the backend, not the application.** What mooncakes.io
 serves here is the MoonBit *source* package: the "Download zip" link in
-the sidebar is that source, and `moon add riantr/moonbit_labeler@0.2.19`
+the sidebar is that source, and `moon add riantr/moonbit_labeler@0.2.20`
 compiles it into your own project. The runnable desktop app is a separate
 download, produced by the release CI job and attached to the GitHub
 release:
 
 | Asset | Size | What it is |
 |---|---:|---|
-| [`moonbit-labeler-0.2.19-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.19/moonbit-labeler-0.2.19-bundle.exe) | 247 MiB | One file. A self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle: run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
-| [`moonbit-labeler-0.2.19.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.19/moonbit-labeler-0.2.19.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
+| [`moonbit-labeler-0.2.20-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20-bundle.exe) | 247 MiB | One file. A self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle: run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
+| [`moonbit-labeler-0.2.20.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
 
-Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.19>
+Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.20>
 
 Both are **Windows x86-64** and need nothing installed: unzip (or just run
 the bundle) on any Windows 10+ machine and double-click
@@ -42,7 +42,7 @@ If you only want the backend, take the module from this page instead — no
 CEF runtime, no 187 MiB download:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.19
+moon add riantr/moonbit_labeler@0.2.20
 ```
 
 ## Build from source
@@ -150,7 +150,7 @@ Zip the staged directory with the bundled script instead:
 
 ```sh
 python scripts/make_zip.py target/proton-dist/moonbit-labeler \
-    target/proton-dist/moonbit-labeler-0.2.19.zip
+    target/proton-dist/moonbit-labeler-0.2.20.zip
 ```
 
 It writes a spec-compliant archive — forward-slash entry names, the
@@ -232,14 +232,14 @@ The backend is published to mooncakes.io, so another MoonBit project can
 depend on it without the CEF runtime and without the source tree:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.19
+moon add riantr/moonbit_labeler@0.2.20
 ```
 
 which pins the dependency in `moon.mod`:
 
 ```
 import {
-  "riantr/moonbit_labeler@0.2.19",
+  "riantr/moonbit_labeler@0.2.20",
 }
 ```
 
