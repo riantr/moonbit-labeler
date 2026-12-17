@@ -413,7 +413,7 @@ LunaPack info target/proton-dist/moonbit-labeler-0.2.20-bundle.exe
 
 ### What is inside the bundle
 
-244 entries, 438,921,108 bytes uncompressed; lz4 stores them in 247 MiB.
+244 entries, 438,905,748 bytes uncompressed; lz4 stores them in 247 MiB.
 Our own code is 0.8% of that.
 
 The sizes below are measured from a **local Proton 0.11.1 staging**
@@ -423,11 +423,11 @@ rebuilt on the release runner, so its three Windows binaries
 by a few kilobytes — and the manifest additionally embeds the runner's own
 output path. Every other file is byte-identical across machines.
 
-**Root (19 entries, 358,992,745 B)** — the application and the CEF runtime:
+**Root (19 entries, 358,977,385 B)** — the application and the CEF runtime:
 
 | File | Size | What it is |
 |---|---:|---|
-| `moonbit-labeler.exe` | 3,532,800 | the application itself |
+| `moonbit-labeler.exe` | 3,517,440 | the application itself |
 | `proton-package.json` | 601 | Proton's package manifest (the app reads its resource dir from it) |
 | `proton-update-version` | 7 | Proton's update-check stamp |
 | `cef_process.exe` | 646,656 | CEF's renderer subprocess |
