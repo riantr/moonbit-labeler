@@ -7,8 +7,8 @@
 A desktop annotation tool for images and video frames, built natively
 on MoonBit + Proton. 4 annotation primitives (rectangle, polygon,
 keypoint, binding), user-defined classes with per-class colors, custom
-JSON labels, and export to Pascal VOC XML, YOLO TXT, and COCO
-instances JSON.
+JSON labels, export to Pascal VOC XML and YOLO TXT, and batch import
+from Pascal VOC XML, YOLO TXT, and COCO instances JSON.
 
 The tool is domain-independent. The primitives, the class system, and
 the export formats assume nothing about the imagery being annotated.
@@ -205,7 +205,7 @@ but don't match the documented target.
 │   ├── main.mbt                       # 0.11.1 entry: @proton.asset(...) then app.identifier(...) / app.capability(...) / app.run_or_abort()
 │   └── stdio_main.mbt                 # the headless --stdio JSON-RPC bridge (same 27 ops, no CEF)
 ├── extensions/
-│   ├── labeler/                       # 27 IPC ops + the image/label/VOC/YOLO/COCO pipeline
+│   ├── labeler/                       # 27 IPC ops + the image/label pipeline (VOC/YOLO export; VOC/YOLO/COCO import)
 │   │   ├── labeler.mbt                # ~4,700 lines (Request/Reply structs + op_* handlers)
 │   │   ├── extension.mbt               # 0.11.1 extension registration (returns @proton_contract.Extension; 27 commands registered via @proton_extension.typed)
 │   │   ├── dispatch.mbt                # pure-MoonBit entry point: pub async fn dispatch_op(op : String, payload : Json) -> Json (used by the stdio bridge)

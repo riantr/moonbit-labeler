@@ -243,8 +243,9 @@ below for the MoonBit-native path.)
 | Backend library (`extensions/labeler`) | **Native, any OS** — the published module declares `supported_targets = "+native"`, so it is not published for the `wasm` target at all. CI proves the Linux native case by resolving the package from mooncakes.io and building a consumer against it; macOS is not exercised in CI |
 
 The backend library is the part that is platform-independent: everything
-above the `dispatch_op` entry point — the 27 ops, the label schema, the
-VOC/YOLO/COCO exporters — is plain MoonBit over `@fs` and `@json`.
+above the `dispatch_op` entry point — the 27 ops, the label schema,
+the VOC/YOLO exporters and the VOC/YOLO/COCO importers — is plain
+MoonBit over `@fs` and `@json`.
 
 ### One-time setup
 
@@ -355,7 +356,7 @@ in the system directory.
 ```
 .
 ├── app/                            # runnable entry (CEF + stdio)
-├── extensions/labeler/             # 27 IPC ops + label/VOC/YOLO/COCO pipeline
+├── extensions/labeler/             # 27 IPC ops + label pipeline (VOC/YOLO export; VOC/YOLO/COCO import)
 ├── frontend/                       # Vite + vanilla-JS UI (built into the exe at pack time)
 ├── scripts/make_zip.py             # builds the portable zip (a real, deflated ZIP)
 ├── moon.mod                        # deps: proton@0.12.2, proton_contract@0.12.2, moonbit_image@0.3.16 (async comes from the builtin moonbitlang/core)

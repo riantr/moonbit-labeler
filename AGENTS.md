@@ -1,9 +1,9 @@
 # AGENTS.md
 
 Image & video annotation desktop app on a MoonBit + Proton native stack. One JSON file per
-image/video, 4 annotation primitives (rect / polygon / keypoint / binding), Pascal VOC + YOLO +
-COCO export, CEF shell via Proton 0.11.1, plus an optional headless `--stdio` JSON-RPC bridge for
-non-CEF GUIs.
+image/video, 4 annotation primitives (rect / polygon / keypoint / binding), Pascal VOC + YOLO
+export, Pascal VOC / YOLO / COCO import, CEF shell via Proton 0.11.1, plus an optional headless
+`--stdio` JSON-RPC bridge for non-CEF GUIs.
 
 **Domain-independent.** The primitives, class system, on-disk format, and exporters assume nothing
 about the imagery; security X-ray inspection scanning is one application and only explains the
