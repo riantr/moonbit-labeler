@@ -36,12 +36,13 @@ env:
   # constraint that forced the pin is gone -- but the pin STAYS, because
   # 0.10.22+124d61d05 is the toolchain this tree is verified against and
   # 1.0.0-rc1 is still a candidate. (Measured: `moon install
-  # moonbit-community/proton_cli@0.11.1` exits 0 under 0.10.22+124d61d05,
-  # and the packaged app boots and passes the stdio black-box suites.)
+  # moonbit-community/proton_cli@0.12.2` exits 0 under 0.10.22+124d61d05 --
+  # re-measured 2026-12-30 with the Proton 0.12.2 bump, and the packaged app
+  # boots and passes the stdio black-box suites.)
   #
   # This source tree compiles under BOTH toolchains -- measured on
   # 1.0.0-rc1 and on 0.10.22+124d61d05: `moon fmt --check` exit 0,
-  # `moon check --target native` exit 0, `moon test` 87/87 -- so the pin
+  # `moon check --target native` exit 0, `moon test` 99/99 -- so the pin
   # costs nothing except reproducibility.
   MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
 
@@ -356,28 +357,29 @@ jobs:
       # GITHUB_PATH from the "Install moon" step above, so nothing else
       # is needed to make it resolvable on PATH.
       #
-      # The version is pinned to the one in moon.mod on purpose. The
-      # README states the rule: "All published Proton modules use one
-      # lockstep version. The CLI, framework, extensions, packager, code
-      # generator, and CEF setup tool must come from the same release."
-      # An unpinned `moon install moonbit-community/proton_cli` would
-      # float to whatever is newest and silently drift out of lockstep
-      # the next time proton itself is bumped. Keeping the pin here
-      # means the two have to be updated together, visibly.
+      # The CLI is installed @latest on purpose (owner request
+      # 2026-12-30). The README states the lockstep rule: "All published
+      # Proton modules use one lockstep version. The CLI, framework,
+      # extensions, packager, code generator, and CEF setup tool must
+      # come from the same release." Installing @latest means the CLI
+      # tracks the newest Proton release, while moon.mod pins the
+      # framework to a specific version -- so the two can drift out of
+      # lockstep if proton itself is bumped in moon.mod without also
+      # re-running this workflow. The tradeoff is accepted: the CLI only
+      # needs to build under the pinned toolchain, and the framework
+      # version that actually compiles the app comes from moon.mod.
       #
-      # 0.11.1 is the newest published proton_cli and it matches the
-      # proton/proton_contract 0.11.1 pins in moon.mod. It builds under the
-      # pinned toolchain above (see MOONBIT_INSTALL_VERSION) -- measured:
-      # `moon install moonbit-community/proton_cli@0.11.1` exits 0 under
-      # 0.10.22+124d61d05.
+      # Measured 2026-12-30: `moon install
+      # moonbit-community/proton_cli@latest` (= 0.12.2 at that date)
+      # builds under 0.10.22+124d61d05.
       #
-      # The pin is also a SCHEMA pin, not just a version pin: 0.11.x reads
+      # The CLI version is also a SCHEMA pin: 0.11.x reads
       # `frontend.before_dev` as `{ "program": ..., "args": [...] }` and
       # rejects the 0.10.x string form outright ("frontend.before_dev must
       # be an object with program and args"). proton.project.json cannot
       # satisfy both, so the config and the CLI have to move together.
       - name: Install proton_cli
-        run: moon install moonbit-community/proton_cli@0.11.1
+        run: moon install moonbit-community/proton_cli@latest
 
       # Populates the CEF runtime store that proton/build.mjs points the
       # linker at: ~/.proton/store/win32-x64/cef-<sha>-layout-<n>/sdk,

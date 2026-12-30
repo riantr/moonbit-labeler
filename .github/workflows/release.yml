@@ -50,9 +50,10 @@ env:
   #
   # proton_cli 0.11.1 dropped that dependency and does build under
   # 0.10.22+124d61d05 (measured: `moon install
-  # moonbit-community/proton_cli@0.11.1` exits 0). The pin STAYS anyway:
+  # moonbit-community/proton_cli@0.12.2` exits 0 -- re-measured
+  # 2026-12-30 with the Proton 0.12.2 bump). The pin STAYS anyway:
   # 0.10.22+124d61d05 is the toolchain this tree is verified against
-  # (measured: `moon fmt --check` 0, `moon check` 0, `moon test` 87/87) and
+  # (measured: `moon fmt --check` 0, `moon check` 0, `moon test` 99/99) and
   # 1.0.0-rc1 is still a release candidate.
   #
   # A release pipeline that floats is one you cannot reproduce: the bytes
@@ -116,19 +117,23 @@ jobs:
       - name: Fetch registry index
         run: moon update
 
-      # proton_cli is an ordinary mooncakes binary package. The version is
-      # pinned to the one in moon.mod: all published Proton modules share one
-      # lockstep version, so an unpinned install would drift out of
-      # lockstep with the framework the app is built against.
+      # proton_cli is an ordinary mooncakes binary package. It is
+      # installed @latest on purpose (owner request 2026-12-30): all
+      # published Proton modules share one lockstep version, but the CLI
+      # tracks the newest release while moon.mod pins the framework to a
+      # specific version. The tradeoff is accepted: the CLI only needs to
+      # build under the pinned toolchain, and the framework version that
+      # actually compiles the app comes from moon.mod.
       #
-      # 0.11.1 matches the proton/proton_contract 0.11.1 pins in moon.mod,
-      # and it builds under the pinned toolchain above.
+      # Measured 2026-12-30: `moon install
+      # moonbit-community/proton_cli@latest` (= 0.12.2 at that date)
+      # builds under 0.10.22+124d61d05.
       #
-      # The pin is also a SCHEMA pin: 0.11.x reads `frontend.before_dev` as
+      # The CLI version is also a SCHEMA pin: 0.11.x reads `frontend.before_dev` as
       # `{ "program": ..., "args": [...] }` and rejects the 0.10.x string
       # form, so proton.project.json and the CLI must move together.
       - name: Install proton_cli
-        run: moon install moonbit-community/proton_cli@0.11.1
+        run: moon install moonbit-community/proton_cli@latest
 
       # Populates the CEF runtime store that proton/build.mjs points the
       # linker at, and installs the `cef_process.exe` subprocess binary.

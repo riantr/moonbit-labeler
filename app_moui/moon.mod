@@ -4,7 +4,7 @@ version = "0.1.0"
 
 import {
   "wzzc-dev/moui@0.10.4",
-  "riantr/moonbit_image@0.3.14",
+  "riantr/moonbit_image@0.3.16",
   "moonbitlang/x@0.5.9",
 }
 

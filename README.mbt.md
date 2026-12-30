@@ -20,17 +20,17 @@ schema variant, not a domain requirement.
 
 **This module is the backend, not the application.** What mooncakes.io
 serves here is the MoonBit *source* package: the "Download zip" link in
-the sidebar is that source, and `moon add riantr/moonbit_labeler@0.2.20`
+the sidebar is that source, and `moon add riantr/moonbit_labeler@0.2.21`
 compiles it into your own project. The runnable desktop app is a separate
 download, produced by the release CI job and attached to the GitHub
 release:
 
 | Asset | Size | What it is |
 |---|---:|---|
-| [`moonbit-labeler-0.2.20-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20-bundle.exe) | 247 MiB | One file. A self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle: run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
-| [`moonbit-labeler-0.2.20.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
+| [`moonbit-labeler-0.2.21-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/moonbit-labeler-0.2.21-bundle.exe) | 247 MiB | One file. A self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle: run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
+| [`moonbit-labeler-0.2.21.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/moonbit-labeler-0.2.21.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
 
-Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.20>
+Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.21>
 
 Both are **Windows x86-64** and need nothing installed: unzip (or just run
 the bundle) on any Windows 10+ machine and double-click
@@ -42,7 +42,7 @@ If you only want the backend, take the module from this page instead — no
 CEF runtime, no 187 MiB download:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.20
+moon add riantr/moonbit_labeler@0.2.21
 ```
 
 ## Build from source
@@ -51,18 +51,18 @@ moon add riantr/moonbit_labeler@0.2.20
 
 - **MoonBit** — `moon 0.1.20261104` is the floor, forced by the
   dependencies: `try?` was removed in that toolchain, so the pinned
-  `riantr/moonbit_image@0.3.14` (the release that replaced `try?` with an
+  `riantr/moonbit_image@0.3.16` (the release that replaced `try?` with an
   explicit `match`) does not compile on anything older. The tree itself
   compiles under **0.10.22** (what CI pins) and under **1.0.0-rc1** —
   measured on both: `moon fmt --check` exit 0, `moon check --target native`
-  exit 0, `moon test` 87/87.
+  exit 0, `moon test` 99/99.
 - **Node.js** ≥ 18 with `npm` on PATH (for the Vite frontend)
 - **Proton CLI** — `proton_cli` is the wrapper that drives the native
   AOT compile, downloads the CEF runtime, and assembles the exe. It is a
   mooncakes binary package and is installed with:
 
   ```sh
-  moon install moonbit-community/proton_cli@0.11.1
+  moon install moonbit-community/proton_cli@0.12.2
   ```
 
   which drops it in `~/.moon/bin`. **Pin the version to the one in
@@ -70,7 +70,7 @@ moon add riantr/moonbit_labeler@0.2.20
   an unpinned install floats to the newest release and silently drifts
   out of lockstep. See <https://github.com/moonbit-community/proton>.
 
-  The lockstep rule extends to the **project-config schema**: Proton 0.11.x
+  The lockstep rule extends to the **project-config schema**: Proton 0.12.x
   reads `frontend.before_dev` as `{ "program": ..., "args": [...] }` and
   rejects the 0.10.x shell-string form at parse time, so
   `proton.project.json` and the pinned CLI must move together.
@@ -98,7 +98,7 @@ VOC/YOLO/COCO exporters — is plain MoonBit over `@fs` and `@json`.
 
 ```sh
 # From the project root:
-moon install moonbit-community/proton_cli@0.11.1  # the CLI itself (needs moon 0.10.22)
+moon install moonbit-community/proton_cli@0.12.2  # the CLI itself (needs moon 0.10.22)
 moon update                                     # refresh the registry index
 proton_cli setup                                 # download the CEF runtime
 cd frontend && npm install && cd ..             # Vite + frontend deps
@@ -150,7 +150,7 @@ Zip the staged directory with the bundled script instead:
 
 ```sh
 python scripts/make_zip.py target/proton-dist/moonbit-labeler \
-    target/proton-dist/moonbit-labeler-0.2.20.zip
+    target/proton-dist/moonbit-labeler-0.2.21.zip
 ```
 
 It writes a spec-compliant archive — forward-slash entry names, the
@@ -168,7 +168,7 @@ The app finds its frontend through the resource directory
 ### Verify a build
 
 ```sh
-moon test --target native           # 87 tests (blackbox + unit)
+moon test --target native           # 99 tests (blackbox + unit)
 node frontend/qa/webkit_picker_blackbox.test.mjs   # frontend blackbox
 
 # The async half of the IPC (the class rename and the video path) is
@@ -206,7 +206,7 @@ in the system directory.
 ├── extensions/labeler/             # 27 IPC ops + label/VOC/YOLO/COCO pipeline
 ├── frontend/                       # Vite + vanilla-JS UI (built into the exe at pack time)
 ├── scripts/make_zip.py             # builds the portable zip (a real, deflated ZIP)
-├── moon.mod                        # deps: proton@0.11.1, proton_contract@0.11.1, moonbit_image@0.3.14 (async comes from the builtin moonbitlang/core)
+├── moon.mod                        # deps: proton@0.12.2, proton_contract@0.12.2, moonbit_image@0.3.16 (async comes from the builtin moonbitlang/core)
 ├── proton.project.json             # identifier, frontend, package (output dir, formats, version)
 └── AGENTS.md                       # setup + commands + smoke-test recipe (read first)
 ```
@@ -232,14 +232,14 @@ The backend is published to mooncakes.io, so another MoonBit project can
 depend on it without the CEF runtime and without the source tree:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.20
+moon add riantr/moonbit_labeler@0.2.21
 ```
 
 which pins the dependency in `moon.mod`:
 
 ```
 import {
-  "riantr/moonbit_labeler@0.2.20",
+  "riantr/moonbit_labeler@0.2.21",
 }
 ```
 
@@ -347,5 +347,5 @@ touching the filesystem.
 MIT — see [LICENSE](https://github.com/riantr/moonbit-labeler/blob/main/LICENSE).
 
 The image codec comes from
-[`riantr/moonbit_image@0.3.14`](https://mooncakes.io/riantr/moonbit_image)
+[`riantr/moonbit_image@0.3.16`](https://mooncakes.io/riantr/moonbit_image)
 (MIT / Apache-2.0, original copyright 2025 lws).

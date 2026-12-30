@@ -1,11 +1,11 @@
 name = "riantr/moonbit_labeler"
 
-version = "0.2.20"
+version = "0.2.21"
 
 import {
-  "moonbit-community/proton@0.11.1",
-  "moonbit-community/proton_contract@0.11.1",
-  "riantr/moonbit_image@0.3.14",
+  "moonbit-community/proton@0.12.2",
+  "moonbit-community/proton_contract@0.12.2",
+  "riantr/moonbit_image@0.3.16",
 }
 
 readme = "README.mbt.md"
