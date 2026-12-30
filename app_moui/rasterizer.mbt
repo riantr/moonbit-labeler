@@ -1261,7 +1261,7 @@ fn paint_polygon_stroke(
       continue
     }
     // Two samples per pixel of length, so diagonals get no gaps.
-    let steps : Int32 = @math.maximum(1.0, (len * 2.0).ceil()).to_int()
+    let steps : Int32 = @cmp.maximum(1.0, (len * 2.0).ceil()).to_int()
     let step_x : Double = dx / steps.to_double()
     let step_y : Double = dy / steps.to_double()
     for s = 0; s <= steps; s = s + 1 {

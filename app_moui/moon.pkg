@@ -28,6 +28,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/math",
+  "moonbitlang/core/cmp",
 }
 
 supported_targets = "native"
