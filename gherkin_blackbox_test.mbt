@@ -5,9 +5,9 @@
 // body. Running `moon test --target native` covers this file alongside
 // the lib_test.mbt and labeler_blackbox_test.mbt suites.
 //
-// `try?` is still required here — moon 0.1.20260824 doesn't parse
-// `try ... catch ... noraise { ... }` yet, so we keep the deprecated
-// form locally and silence the warning per-test below.
+// `try?` was removed from the language — moon 0.1.20261104 now
+// requires the explicit `try Ok(expr) catch { e => Err(e) }` form,
+// which is what the steps below use.
 
 ///|
 /// Shared fixture state for the most-recently-given step within a
@@ -122,7 +122,8 @@ test "Scenario: image_dimensions rejects truncated PNG" {
   // A 12-byte stream is too small to even read IHDR; the function
   // should raise Failure rather than guess dimensions.
   let tiny = b"\x89PNG\r\n\x1a\n\x00\x00"
-  let raised = (try? @moonbit_image.image_dimensions(tiny)) is Err(_)
+  let raised = (Ok(@moonbit_image.image_dimensions(tiny)) catch { e => Err(e) })
+    is Err(_)
   assert_true(raised)
 }
 
@@ -171,7 +172,7 @@ test "Scenario: QOI round-trip preserves pixel data" {
 ///|
 fn bmp_1x1_black_24bpp() -> Bytes {
   // 1x1 black 24bpp BMP, 58 bytes total.
-  let raw : Array[Int] = [
+  let raw : Array[Int32] = [
     // file header
     0x42, 0x4D, 0x3A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00,
     0x00,
@@ -190,7 +191,7 @@ fn bmp_1x1_black_24bpp() -> Bytes {
 fn qoi_1x1_red_rgba() -> Bytes {
   // 'qoif' magic + BE(width=1) + BE(height=1) + channels=4 + srgb=1
   // + OP_RGB tag (0xFE) + r=255 g=0 b=0 (absolute) + 8-byte end marker.
-  let raw : Array[Int] = [
+  let raw : Array[Int32] = [
     0x71, 0x6F, 0x69, 0x66, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04,
     0x01, 0xFE, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
   ]
@@ -198,7 +199,7 @@ fn qoi_1x1_red_rgba() -> Bytes {
 }
 
 ///|
-fn to_bytes(raw : Array[Int]) -> Bytes {
+fn to_bytes(raw : Array[Int32]) -> Bytes {
   let arr = Array::make(raw.length(), b'\x00')
   for i = 0; i < raw.length(); i = i + 1 {
     arr[i] = raw[i].to_byte()

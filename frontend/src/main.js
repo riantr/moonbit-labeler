@@ -25,6 +25,10 @@ import {
 } from "./image-loader.js";
 import * as LazyImages from "./lazy-images.js";
 import * as Log from "./log.js";
+// The app logo. It is small enough (< 64 KB) that Vite inlines it as a
+// data URL, so it costs no file fetch at runtime — the page is loaded
+// under an opaque origin where cross-origin loads are blocked.
+import logoUrl from "./logo.png";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -48,28 +52,40 @@ const settings = {
   // "native"  : browser <img> element renders the bitmap; the canvas
   //             overlay is transparent except for annotations. This is
   //             the default path and what we ship.
-  // "mizchi"  : the canvas overlay rasterizes the bitmap (decoded by
-  //             the mizchi/image op in the backend). Slower than
-  //             native because every image change is a full IPC round
-  //             trip + a PNG round-trip, but it bypasses the
-  //             proton://app file:// cascade and doesn't depend on
-  //             the CEF image decoders. Toggle it by adding
-  //             `?mode=mizchi` to the URL or by calling
-  //             `settings.imageRenderMode = 'mizchi'` from the
+  // "moonbit" : the canvas overlay rasterizes the bitmap (decoded by
+  //             the decode_image op in the backend, which uses the
+  //             `riantr/moonbit_image` codec). Slower than native
+  //             because every image change is a full IPC round trip + a
+  //             PNG round-trip, but it bypasses the proton://app
+  //             file:// cascade and doesn't depend on the CEF image
+  //             decoders. Toggle it by adding `?mode=moonbit` to the
+  //             URL or by calling
+  //             `settings.imageRenderMode = 'moonbit'` from the
   //             dev console. localStorage is unavailable in the
   //             proton://app origin so we don't read it from there.
   imageRenderMode: "native",
 };
+// The render mode's internal name used to be "mizchi" — the name of an
+// image library this project no longer uses; the backend decodes with
+// `riantr/moonbit_image` now. A setting persisted before the rename
+// still carries the old name, so it is accepted and normalized here.
+function normalizeRenderMode(v) {
+  if (v === "moonbit" || v === "mizchi") return "moonbit";
+  if (v === "native") return "native";
+  return "";
+}
 try {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (raw) Object.assign(settings, JSON.parse(raw));
 } catch {}
+settings.imageRenderMode =
+  normalizeRenderMode(settings.imageRenderMode) || "native";
 // URL query string takes precedence over localStorage. Useful for
 // quickly switching the render path during dev without the devtools.
 try {
   const url = new URL(window.location.href);
-  const mode = url.searchParams.get("mode");
-  if (mode === "mizchi" || mode === "native") {
+  const mode = normalizeRenderMode(url.searchParams.get("mode"));
+  if (mode) {
     settings.imageRenderMode = mode;
   }
 } catch {}
@@ -147,8 +163,9 @@ const state = {
   currentVideoIdx: -1,
   videoMeta: null,         // { width, height, fps, frameCount, durationMs, codec, ok }
   currentFrame: 0,
-  frameLabels: new Map(),  // frame -> { img_name, infos, bindings, frames }
-  diskJson: null,          // most recent on-disk JSON for the active video
+  // Frames the active video's label document annotates, kept in step
+  // by video.js from the backend's `read_video_label` reply.
+  annotatedFrames: [],
 };
 
 const els = {
@@ -161,10 +178,14 @@ const els = {
   imageCount: $("#image-count"),
   classList: $("#class-list"),
   classCount: $("#class-count"),
+  classCtxMenu: $("#class-ctx-menu"),
   image: $("#image"),
   imageBox: $("#image-box"),
   imageFrame: $("#image-frame"),
   emptyHint: $("#empty-hint"),
+  stageEmpty: $("#stage-empty"),
+  appLogo: $("#app-logo"),
+  stageLogo: $("#stage-logo"),
   statusPath: $("#status-path"),
   statusIndex: $("#status-index"),
   statusCursor: $("#status-cursor"),
@@ -198,6 +219,12 @@ const els = {
 
 // Expose a few commonly-needed els to modules that don't import main.js.
 state.els = els;
+
+// Hand the logo to the two places that show it: the title bar and the
+// canvas' empty state. The build inlines it as a data URL, so this is
+// the only reference to it — no file is fetched.
+if (els.appLogo) els.appLogo.src = logoUrl;
+if (els.stageLogo) els.stageLogo.src = logoUrl;
 
 // ============================================================
 // Persisted recent folders (localStorage with safe fallback)
@@ -279,8 +306,7 @@ function setMedia({ images = [], videos = [] } = {}) {
   state.currentVideo = null;
   state.videoMeta = null;
   state.currentFrame = 0;
-  state.frameLabels = new Map();
-  state.diskJson = null;
+  state.annotatedFrames = [];
   setTimelineVisible(false);
 
   // Merge for the sidebar list. Images go on top, videos below, each
@@ -470,6 +496,9 @@ function queueCursorReadout(imgPt) {
 function showEmptyHint(text) {
   els.emptyHint.hidden = false;
   els.emptyHint.textContent = text;
+  // The logo and the hint travel together: the logo is the backdrop of
+  // the empty state, and both go away as soon as a media is shown.
+  if (els.stageEmpty) els.stageEmpty.hidden = false;
   els.image.hidden = true;
 }
 
@@ -488,6 +517,8 @@ function showEmptyHint(text) {
 // reintroduced as the real implementation rather than a no-op.
 function hideEmptyHint() {
   els.emptyHint.hidden = true;
+  // The logo belongs to the empty state only — a media is on screen now.
+  if (els.stageEmpty) els.stageEmpty.hidden = true;
 }
 
 function showImage(item, opts = {}) {
@@ -495,8 +526,9 @@ function showImage(item, opts = {}) {
   // Two render modes:
   //   - "native" (default): the <img> element renders the bitmap and
   //     the canvas overlay is transparent except for annotations.
-  //   - "mizchi": the backend (mizchi/image) decodes + encodes the
-  //     image and we hand the resulting PNG to the canvas overlay.
+  //   - "moonbit": the backend (decode_image, via the
+  //     `riantr/moonbit_image` codec) decodes + encodes the image and
+  //     we hand the resulting PNG to the canvas overlay.
   //     The <img> element is hidden because the canvas now owns the
   //     bitmap.
   const mode = settings.imageRenderMode || "native";
@@ -504,10 +536,10 @@ function showImage(item, opts = {}) {
   // label-loader callbacks check the token to bail out when the user
   // has already moved on to the next image.
   const token = ++state.selectToken;
-  if (mode === "mizchi") {
+  if (mode === "moonbit") {
     els.image.hidden = true;
     els.image.style.transform = "";
-    return showImageMizchi(item, opts);
+    return showImageMoonbit(item, opts);
   }
   els.image.hidden = false;
   // A previous image may have been panned/zoomed. Clear its DOM transform
@@ -552,22 +584,22 @@ function showImage(item, opts = {}) {
 }
 
 ///| Bypass path: ask the backend to decode the source image with
-/// mizchi/image, then hand the resulting PNG to the canvas overlay.
+/// the resulting PNG to the canvas overlay.
 /// The view transform (zoom/pan) moves the image and annotations
 /// together because both are painted into the same static layer.
-async function showImageMizchi(item, opts = {}) {
+async function showImageMoonbit(item, opts = {}) {
   const selectStop = Log.start(Log.Event.IMAGE_SELECT, {
     index: state.currentIndex,
     path: item.path,
     w: item.w,
     h: item.h,
     bytes: item.size,
-    mode: "mizchi",
+    mode: "moonbit",
   });
   try {
     const reply = await invokeLabeler("decode_image", { path: item.path });
     if (!reply?.base64) {
-      showEmptyHint("mizchi decode failed: empty reply");
+      showEmptyHint("moonbit decode failed: empty reply");
       return;
     }
     const blob = await fetch(`data:${reply.mime};base64,${reply.base64}`).then(
@@ -580,9 +612,9 @@ async function showImageMizchi(item, opts = {}) {
     }
     requestAnimationFrame(layoutCanvas);
     if (opts.onLoaded) opts.onLoaded();
-    Log.emit("image.mizchi", { path: item.path, w: bitmap.width, h: bitmap.height });
+    Log.emit("image.moonbit", { path: item.path, w: bitmap.width, h: bitmap.height });
   } catch (err) {
-    showEmptyHint(`mizchi decode failed: ${err}`);
+    showEmptyHint(`moonbit decode failed: ${err}`);
   } finally {
     selectStop.stop();
   }
@@ -634,18 +666,23 @@ function loadLabelFor(item, opts = {}) {
 // ============================================================
 // Layout: lock the image and overlay to a shared viewport div.
 // Re-measured whenever the stage reflows via ResizeObserver.
+//
+// `opts.preserveView` keeps the current zoom / pan instead of resetting
+// it. Video mode uses it so that stepping to the next frame does not
+// throw away the zoom the user just made — the canvas still has to be
+// resized for the new frame, only the view is left alone.
 // ============================================================
 
-function layoutCanvas() {
+function layoutCanvas(opts = {}) {
   const stage = document.getElementById("stage");
-  // In mizchi mode the <img> element is hidden, so we can't read its
+  // In moonbit mode the <img> element is hidden, so we can't read its
   // getBoundingClientRect. Compute the fitted frame size from the
   // stage's content box and imgNatural instead, and pass it through
   // displayOverride so image-loader.js uses that instead of the <img>.
   let displayOverride = null;
-  if ((settings.imageRenderMode || "native") === "mizchi" && state.imgNatural.w > 0) {
+  if ((settings.imageRenderMode || "native") === "moonbit" && state.imgNatural.w > 0) {
     // Top-left alignment: anchor the frame at (0, 0) inside the stage so the
-    // mizchi canvas overlay renders the bitmap at the same coordinate as the
+    // moonbit canvas overlay renders the bitmap at the same coordinate as the
     // <img>-driven native path.
     displayOverride = {
       w: state.imgNatural.w,
@@ -670,6 +707,7 @@ function layoutCanvas() {
     // finished can bail out if the user already moved on.
     layoutToken: state.selectToken,
     checkLayoutToken: () => state.selectToken,
+    preserveView: !!opts.preserveView,
   });
   if (result) state.imgDisplay = result;
 }
@@ -712,7 +750,11 @@ function setTimelineVisible(visible) {
 
 function updateFrameReadout(frame, total, fps, coverage) {
   if (els.frameNo) els.frameNo.textContent = String(frame);
-  if (els.frameTotal) els.frameTotal.textContent = String(Math.max(0, total - 1));
+  // The readout is "frame N of M" -- M is the number of frames in the
+  // video. The slider's max is the LAST index, which is one less, so
+  // the two are deliberately different: a 30-frame video reads "0 / 30"
+  // and the slider runs 0..29.
+  if (els.frameTotal) els.frameTotal.textContent = String(Math.max(0, total));
   if (els.frameSlider) {
     const maxAttr = Math.max(0, total - 1);
     if (Number(els.frameSlider.max) !== maxAttr) {
@@ -755,8 +797,7 @@ function selectImage(idx) {
   state.currentVideoIdx = -1;
   state.currentVideo = null;
   state.videoMeta = null;
-  state.frameLabels = new Map();
-  state.diskJson = null;
+  state.annotatedFrames = [];
   // Single monotonic token shared by the image and label legs. Bumping
   // it here lets every in-flight callback (file:// onload, decode, IPC
   // label read) drop their result the moment the user navigates away.
@@ -815,6 +856,24 @@ function pushHistory() {
   // "linear" history branch, not a branching tree.
   state.history.push(structuredClone(state.label));
   if (state.history.length > 50) state.history.shift();
+  state.redoStack = [];
+  updateUndoRedoButtons();
+}
+
+///|
+/// Clear the undo / redo stacks and refresh the toolbar buttons.
+///
+/// The history holds snapshots of the label that was on screen. When
+/// that label is replaced — a different image, a different video frame,
+/// or the renamed document read back — the snapshots belong to a label
+/// that no longer exists. Undoing one of them would put a *foreign*
+/// label on the screen (the other frame's annotations, or the pre-rename
+/// class name), and the next autosave would write it to disk.
+///
+/// The image path already does this when it loads an image
+/// (`loadLabelFor`); the video path needs it when the frame changes.
+function resetHistory() {
+  state.history = [];
   state.redoStack = [];
   updateUndoRedoButtons();
 }
@@ -1433,6 +1492,7 @@ function renderClassList() {
 
     if (idx === state.classIndex) li.classList.add("active");
     li.addEventListener("click", () => selectClass(idx));
+    li.addEventListener("contextmenu", (ev) => openClassContextMenu(ev, idx));
     frag.appendChild(li);
   });
   els.classList.appendChild(frag);
@@ -1452,6 +1512,120 @@ function selectClass(idx) {
   for (const li of els.classList.children) {
     li.classList.toggle("active", Number(li.dataset.index) === idx);
   }
+}
+
+// ============================================================
+// Class-item context menu ("替换至当前目标")
+// ============================================================
+
+// The class the context menu was opened on. It is captured when the menu
+// opens: the sidebar is re-rendered whenever the class list is refreshed,
+// so the menu item must act on the class that was right-clicked and not
+// on whatever the list looks like by the time the item is clicked.
+let ctxMenuClassName = "";
+
+/**
+ * The annotation the user has selected on the canvas, if there is one.
+ *
+ * `state.selectedId` is not cleared when the canvas moves to another frame
+ * or another image, so it can name an object that the label now on screen
+ * does not carry. The target therefore has to exist in the current label,
+ * not merely be remembered.
+ */
+function currentTarget() {
+  if (!state.selectedId || !state.label) return null;
+  const infos = state.label.infos || [];
+  return infos.find((a) => a.id === state.selectedId) || null;
+}
+
+/**
+ * Show the class-item context menu at the mouse.
+ *
+ * "替换至当前目标" is greyed out and unselectable when nothing is
+ * selected: there is no target whose class could be replaced, and an item
+ * that says so is better than one that silently does nothing.
+ *
+ * Right-clicking a class does NOT change the class that new annotations
+ * are drawn with — only the explicit action replaces a class, so a
+ * mis-click cannot silently change the drawing class.
+ */
+function openClassContextMenu(ev, idx) {
+  if (!els.classCtxMenu) return;
+  ev.preventDefault();
+  const cls = state.classes[idx];
+  if (!cls) return;
+
+  ctxMenuClassName = cls.name;
+  const item = els.classCtxMenu.querySelector('[data-action="replace-class-on-target"]');
+  if (item) {
+    const hasTarget = !!currentTarget();
+    item.classList.toggle("disabled", !hasTarget);
+    item.setAttribute("aria-disabled", hasTarget ? "false" : "true");
+    item.title = hasTarget ? "" : "未选中目标";
+  }
+
+  els.classCtxMenu.hidden = false;
+  const rect = els.classCtxMenu.getBoundingClientRect();
+  const x = Math.min(ev.clientX, window.innerWidth - rect.width - 8);
+  const y = Math.min(ev.clientY, window.innerHeight - rect.height - 8);
+  els.classCtxMenu.style.left = `${Math.max(4, x)}px`;
+  els.classCtxMenu.style.top = `${Math.max(4, y)}px`;
+}
+
+function closeClassContextMenu() {
+  if (!els.classCtxMenu) return;
+  els.classCtxMenu.hidden = true;
+  ctxMenuClassName = "";
+}
+
+/**
+ * Give the selected annotation the class `name`.
+ *
+ * The class of an annotation is its `type` field; the geometry is left
+ * alone. The change goes through the usual history + autosave path, so
+ * Ctrl+Z takes it back and the file on disk catches up on the next
+ * autosave — in video mode the autosave writes the current frame.
+ */
+function replaceClassOnTarget(name) {
+  const target = currentTarget();
+  if (!target) {
+    flashHint("未选中目标", "info");
+    return;
+  }
+  if (!name) return;
+  if (target.type === name) {
+    flashHint(`目标已经是类别「${name}」`, "info");
+    return;
+  }
+  pushHistory();
+  target.type = name;
+  markDirty();
+  flashHint(`已将目标类别替换为「${name}」`, "ok");
+}
+
+function setupClassContextMenu() {
+  if (!els.classCtxMenu) return;
+  // The menu replaces the browser's own menu, so the browser's must not
+  // come up when the menu itself is right-clicked.
+  els.classCtxMenu.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  els.classCtxMenu.addEventListener("click", (ev) => {
+    const item = ev.target.closest('[data-action="replace-class-on-target"]');
+    if (!item || item.classList.contains("disabled")) return;
+    const name = ctxMenuClassName;
+    closeClassContextMenu();
+    replaceClassOnTarget(name);
+  });
+  // A click anywhere else closes the menu.
+  document.addEventListener("mousedown", (ev) => {
+    if (!els.classCtxMenu.contains(ev.target)) closeClassContextMenu();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") closeClassContextMenu();
+  });
+  // The menu sits where the mouse was, so a scroll or a resize would
+  // leave it behind.
+  window.addEventListener("scroll", () => closeClassContextMenu(), true);
+  window.addEventListener("resize", () => closeClassContextMenu());
 }
 
 function pickInitialFolder() {
@@ -1652,6 +1826,135 @@ async function runExportFolder(kind) {
   }
 }
 
+// ============================================================
+// runImportFolder — drives the Pascal VOC / YOLO TXT / COCO JSON
+// import menu items. The flow mirrors `runExportFolder` in reverse:
+// pick a source path (folder for VOC/YOLO, JSON file for COCO),
+// pick a destination `Label@<dataset>` folder, then invoke the
+// matching `import_*` op. YOLO additionally needs the image folder
+// so the backend can denormalize the 0..1 bbox coords using real
+// pixel dimensions. COCO doesn't need an image_root (the JSON
+// itself carries width/height); we send "" to keep the payload
+// shape symmetric.
+// ============================================================
+async function runImportFolder(kind) {
+  const whichName = kind === "voc"
+    ? "Pascal VOC XML"
+    : kind === "yolo"
+    ? "YOLO TXT"
+    : "COCO JSON";
+  let pick;
+  try {
+    if (kind === "coco") {
+      // COCO is a single JSON file, not a folder.
+      pick = await pickFile("application/json,.json,application/json");
+    } else {
+      pick = await pickFolderViaBackend(
+        "",
+        `Select ${whichName} source folder`,
+      );
+    }
+  } catch (err) {
+    console.error(`pick (import ${kind}) failed:`, err);
+    flashHint(`选择源失败: ${err}`, "info");
+    return;
+  }
+  if (pick?.cancelled || !pick?.path) {
+    flashHint("已取消", "info");
+    return;
+  }
+  let destPick;
+  try {
+    destPick = await pickFolderViaBackend(
+      "",
+      `Select destination Label folder for ${whichName}`,
+    );
+  } catch (err) {
+    console.error(`pick dest (import ${kind}) failed:`, err);
+    flashHint(`选择目标文件夹失败: ${err}`, "info");
+    return;
+  }
+  if (destPick?.cancelled || !destPick?.path) {
+    flashHint("已取消", "info");
+    return;
+  }
+  // YOLO needs the image folder to read width/height for bbox
+  // denormalization.
+  let imageDir = "";
+  if (kind === "yolo") {
+    let imgPick;
+    try {
+      imgPick = await pickFolderViaBackend(
+        "",
+        "Select YOLO image folder (contains .jpg/.png matching label stems)",
+      );
+    } catch (err) {
+      console.error(`pick image dir (yolo) failed:`, err);
+      flashHint(`选择图片文件夹失败: ${err}`, "info");
+      return;
+    }
+    if (imgPick?.cancelled || !imgPick?.path) {
+      flashHint("已取消", "info");
+      return;
+    }
+    imageDir = imgPick.path;
+  }
+  let op;
+  let payload;
+  if (kind === "voc") {
+    op = "import_voc_folder";
+    payload = { src_dir: pick.path, dest_label_dir: destPick.path };
+  } else if (kind === "yolo") {
+    op = "import_yolo_folder";
+    payload = {
+      src_dir: pick.path,
+      image_dir: imageDir,
+      dest_label_dir: destPick.path,
+    };
+  } else {
+    // COCO. The backend doesn't actually need image_root (it reads
+    // width/height from the JSON itself); we send "" so the request
+    // payload stays symmetric.
+    op = "import_coco_file";
+    payload = {
+      src_json: pick.path,
+      image_root: "",
+      dest_label_dir: destPick.path,
+    };
+  }
+  flashHint(`正在导入 ${whichName} 到 ${destPick.path} ...`, "info");
+  let reply;
+  try {
+    reply = await invokeLabeler(op, payload);
+  } catch (err) {
+    console.error(`${op} failed:`, err);
+    flashHint(`导入失败: ${err}`, "info");
+    return;
+  }
+  if (!reply) {
+    flashHint("导入失败:后端无返回", "info");
+    return;
+  }
+  const head = `${whichName} 导入完成`;
+  const classesInfo = reply.classes?.length
+    ? `，${reply.classes.length} 个类别：${reply.classes.join(", ")}`
+    : "";
+  const errTail = reply.error_count > 0
+    ? `，${reply.error_count} 个错误${reply.errors?.length ? `（前几条: ${reply.errors.slice(0, 3).join("; ")}）` : ""}`
+    : "";
+  if (reply.imported_count > 0) {
+    flashHint(
+      `${head}（已写入 ${reply.imported_count} 个标签到 ${destPick.path}，${reply.skipped_count} 个跳过${classesInfo}${errTail}）`,
+      "ok",
+    );
+  } else {
+    flashHint(
+      `${head}（已写入 0 个标签到 ${destPick.path}）请检查源格式 / classes.txt / 图片路径`,
+      "info",
+    );
+  }
+}
+
 function bindEvents() {
   bindToolbar();
   els.folderForm.addEventListener("submit", (ev) => {
@@ -1697,6 +2000,13 @@ function bindEvents() {
       }
     }
     if (state.images.length === 0 && state.videos.length === 0) return;
+    // Navigation keys: ArrowDown / j = next, ArrowUp = previous.
+    //
+    // `k` is deliberately NOT a navigation alias. It used to be bound to
+    // "previous image" here AND to the keypoint tool in the mode map below,
+    // and the navigation branch did not return, so pressing `k` both
+    // switched the tool and jumped to the previous image. `k` now means
+    // keypoint mode only; ArrowUp is the way to the previous image.
     if (ev.key === "ArrowDown" || ev.key === "j") {
       ev.preventDefault();
       if (state.mediaKind === "video" && videoController) {
@@ -1705,7 +2015,7 @@ function bindEvents() {
         const next = Math.min(state.currentIndex + 1, state.images.length - 1);
         if (next !== state.currentIndex) selectImage(next);
       }
-    } else if (ev.key === "ArrowUp" || ev.key === "k") {
+    } else if (ev.key === "ArrowUp") {
       ev.preventDefault();
       if (state.mediaKind === "video" && videoController) {
         videoController.stepFrame(-1);
@@ -1901,22 +2211,22 @@ function setupMenubar() {
   initSlider(els.autosaveSlider, els.autosaveLabel, "autosaveMs");
 
   // Render-mode select. Switches the image load path between the
-  // native <img> renderer and the mizchi backend round-trip. Triggers
+  // native <img> renderer and the backend round-trip. Triggers
   // a re-load of the current image so the change is visible
   // immediately. localStorage is unavailable on proton://app so
   // settings don't persist across runs in production — but the URL
-  // query `?mode=mizchi` still works in dev mode.
+  // query `?mode=moonbit` still works in dev mode.
   if (els.renderModeSelect) {
     els.renderModeSelect.value = settings.imageRenderMode || "native";
     els.renderModeSelect.addEventListener("change", () => {
-      const v = els.renderModeSelect.value;
-      if (v !== "native" && v !== "mizchi") return;
+      const v = normalizeRenderMode(els.renderModeSelect.value);
+      if (!v) return;
       settings.imageRenderMode = v;
       persistSettings();
       if (state.images && state.images.length > 0 && state.currentIndex >= 0) {
         flashHint(
-          v === "mizchi"
-            ? "已切换到 mizchi 后端解码,正在重新加载..."
+          v === "moonbit"
+            ? "已切换到 moonbit 后端解码,正在重新加载..."
             : "已切换到原生 img 渲染,正在重新加载...",
           "info",
         );
@@ -1966,6 +2276,15 @@ async function runMenuAction(action) {
       break;
     case "export-yolo":
       await runExportFolder("yolo");
+      break;
+    case "import-voc":
+      await runImportFolder("voc");
+      break;
+    case "import-yolo":
+      await runImportFolder("yolo");
+      break;
+    case "import-coco":
+      await runImportFolder("coco");
       break;
     case "quit":
       window.close();
@@ -2075,6 +2394,10 @@ async function runMenuAction(action) {
         if (cr?.classes) { state.classes = cr.classes; renderClassList(); }
       }
       break;
+    case "rename-class-current":
+    case "rename-class-folder":
+      await runRenameClass(action === "rename-class-folder" ? "folder" : "current");
+      break;
     case "add-prefix":
     case "add-suffix":
     case "remove-prefix":
@@ -2151,6 +2474,146 @@ async function runMenuAction(action) {
   }
 }
 
+/**
+ * Rename a class across the annotations that use it.
+ *
+ * The sidebar's class list is only a *projection* of the annotation
+ * data — `scan_classes` counts the `"type"` strings it finds in the
+ * label files — so a class that had been annotated under a wrong name
+ * could not be corrected at all. The backend owns the rewrite
+ * (`rename_class`) because a folder-wide rename touches every label
+ * file on disk and the on-disk schema is the backend's business.
+ *
+ * `scope` is "current" (the one label document) or "folder" (every
+ * label document of the dataset).
+ */
+async function runRenameClass(scope) {
+  // The class to rename: the one selected in the sidebar, or whatever
+  // the user typed into the class box.
+  const selected = state.classes[state.classIndex];
+  const from = (selected?.name || state.classType || "").trim();
+  if (!from) {
+    flashHint("请先在类别列表中选择要重命名的类别", "info");
+    return;
+  }
+  const scopeText = scope === "folder" ? "整个数据集" : "当前图";
+  const raw = window.prompt(
+    `把类别 "${from}" 重命名为（作用于${scopeText}）:`,
+    from,
+  );
+  if (raw === null) return;
+  const to = raw.trim();
+  if (!to) {
+    flashHint("新类别名为空，未修改", "info");
+    return;
+  }
+  if (to === from) {
+    flashHint("新旧类别名相同，未修改", "info");
+    return;
+  }
+  const path = currentMediaPath();
+  if (!path) {
+    flashHint("请先打开一张图片或一个视频", "info");
+    return;
+  }
+  try {
+    // Write what is pending first. The rename rewrites the file on
+    // disk, so an unsaved edit would either be lost, or would land on
+    // top of the renamed file and put the old class name back.
+    await flushSave();
+    // Preview before writing anything, so the user sees how many
+    // annotations the rename touches.
+    const preview = await invokeLabeler("rename_class", {
+      image_path: path, from, to, scope, apply: false,
+    });
+    if (!preview || !preview.changed_annotations) {
+      flashHint(`没有标注使用类别 "${from}"`, "info");
+      return;
+    }
+    const files = preview.changed_files || 0;
+    const ok = window.confirm(
+      `将 ${files} 个标注文件里的 ${preview.changed_annotations} 处标注\n` +
+      `从 "${from}" 改为 "${to}"。\n\n确定继续吗？`,
+    );
+    if (!ok) return;
+    const reply = await invokeLabeler("rename_class", {
+      image_path: path, from, to, scope, apply: true,
+    });
+    // The class list is a projection of the annotations, so it has to
+    // be re-scanned for the sidebar to show the new name.
+    await refreshClassList();
+    // The in-memory label still carries the old name. Replace it with
+    // the renamed document, or a later autosave would write the old
+    // name back over the rename.
+    await refreshCurrentLabel(reply);
+    // The renamed class was the active one — keep the class box in
+    // step so the next annotation uses the new name.
+    const idx = state.classes.findIndex((c) => c.name === to);
+    if (idx >= 0) {
+      selectClass(idx);
+    } else if (state.classType === from) {
+      state.classType = to;
+      if (els.classInput) els.classInput.value = to;
+    }
+    flashHint(
+      `已把 ${reply?.changed_annotations ?? 0} 处标注的类别从 "${from}" 改为 "${to}"`,
+      "ok",
+    );
+  } catch (err) {
+    flashHint(`重命名类别失败: ${err}`, "info");
+  }
+}
+
+/**
+ * The path of the media the canvas is showing: the current image, or
+ * the current video in video mode.
+ */
+function currentMediaPath() {
+  if (state.mediaKind === "video") {
+    return state.currentVideo?.path || "";
+  }
+  return state.images[state.currentIndex]?.path || "";
+}
+
+/**
+ * Re-scan the class list so the sidebar shows the renamed class.
+ */
+async function refreshClassList() {
+  if (!state.folder) return;
+  const cr = await invokeLabeler("scan_classes", { image_path: state.folder });
+  if (cr?.classes) {
+    state.classes = cr.classes;
+    renderClassList();
+  }
+}
+
+/**
+ * Replace the in-memory label with the renamed document the backend
+ * returned, so a later autosave cannot write the old class name back.
+ *
+ * In video mode the in-memory label holds only the *current frame's*
+ * annotation set while the backend returns the whole document, so the
+ * frame is read back through the video controller instead.
+ */
+async function refreshCurrentLabel(reply) {
+  if (state.mediaKind === "video") {
+    if (videoController && reply?.current_content) {
+      await videoController.reloadCurrentFrame();
+    }
+    return;
+  }
+  if (!reply?.current_content) return;
+  try {
+    state.label = JSON.parse(reply.current_content);
+  } catch (err) {
+    console.error("[rename_class] bad current_content:", err);
+    return;
+  }
+  state.dirty = false;
+  updateDirtyBadge();
+  requestAnimationFrame(() => renderAnnotations());
+}
+
 function zoomMenu(factor) {
   if (!canvasApi) return;
   // Zoom around screen center for keyboard shortcuts
@@ -2195,7 +2658,7 @@ function syncNativeImageView(detail) {
   // math lands the annotation in the wrong place.
   //
   // This is true in BOTH native mode (<img> visible, canvas overlays
-  // labels) and mizchi mode (canvas renders the bitmap, <img> hidden) —
+  // labels) and moonbit mode (canvas renders the bitmap, <img> hidden) —
   // the difference is which element is the renderer, not how the rect
   // is computed. So we always update both.
   const r = detail.imageRect;
@@ -2235,7 +2698,7 @@ function setupViewSync() {
     const v = ev.detail;
     if (els.zoomReadout && v) els.zoomReadout.textContent = fmtZoom(v.zoom);
     // Native mode renders the bitmap in <img>, so mirror the canvas view
-    // transform there. Mizchi mode owns both bitmap and annotations in the
+    // transform there. Moonbit mode owns both bitmap and annotations in the
     // canvas and must not receive a second DOM transform.
     syncNativeImageView(v);
     // Track whether the user has manually adjusted the view. A freshly-fit
@@ -2277,9 +2740,24 @@ function waitForBridge(attempt = 0) {
         return infos[infos.length - 1];
       },
       get allAnnotations() { return state.label?.infos ?? []; },
+      // Load a folder without the picker.
+      //
+      // The "Browse" button opens a **modal** native dialog (PowerShell's
+      // FolderBrowserDialog on Windows), and the webkit fallback cannot
+      // work around it: on CEF 150 the sandboxed renderer no longer
+      // fills `File.path`, so there is no folder path to recover from a
+      // picked file either. A script therefore has no way in — which is
+      // why the end-to-end video check (real ffmpeg, real video file,
+      // real CEF) needs this hook to drive the app.
+      //
+      // It is the same entry point the Browse button ends up calling, so
+      // nothing is bypassed: the folder scan, the class scan and the
+      // file list all run exactly as they do for a user.
+      loadFolder: (path) => listImages(path),
     });
     bindEvents();
     setupMenubar();
+    setupClassContextMenu();
     setupViewSync();
     initVideoController();
     const initial = pickInitialFolder();
@@ -2314,6 +2792,7 @@ function initVideoController() {
     markLabeled,
     onFrameLoaded, // rebind layout for video frames
     canvasApi,
+    resetHistory, // the undo stack belongs to the frame it was built on
   });
   window.__videoController = videoController;
 }
@@ -2322,13 +2801,16 @@ function initVideoController() {
 /// notify the canvas overlay when a freshly-decoded frame is ready.
 /// Mirrors `onImageLoad` but takes dimensions from the caller since
 /// the <img> onload may fire after we've moved on.
-function onFrameLoaded(natural) {
+///
+/// `opts.preserveView` is passed through to the layout: video mode
+/// keeps the user's zoom / pan while stepping through frames.
+function onFrameLoaded(natural, opts = {}) {
   applyFrameLoaded(natural, {
     imageFrame: els.imageFrame,
     imageBox: els.imageBox,
     onLayout: (n) => {
       state.imgNatural = n;
-      layoutCanvas();
+      layoutCanvas({ preserveView: !!opts.preserveView });
     },
   });
 }

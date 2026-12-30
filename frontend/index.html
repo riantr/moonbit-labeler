@@ -10,6 +10,7 @@
     <div id="app">
       <header class="titlebar">
         <div class="title">
+          <img class="app-logo" id="app-logo" alt="" />
           <span class="badge">MoonBit Labeler</span>
           <div class="path-stack">
             <span class="muted" id="folder-path">未指定文件夹</span>
@@ -39,6 +40,10 @@
             <li class="menubar-sep"></li>
             <li role="menuitem" data-action="save-now">立即保存 (Ctrl+S)</li>
             <li role="menuitem" data-action="save-all" class="muted-item">保存整个文件夹...</li>
+            <li class="menubar-sep"></li>
+            <li role="menuitem" data-action="import-voc">从 Pascal VOC XML 导入...</li>
+            <li role="menuitem" data-action="import-yolo">从 YOLO TXT 导入...</li>
+            <li role="menuitem" data-action="import-coco">从 COCO JSON 导入...</li>
             <li class="menubar-sep"></li>
             <li role="menuitem" data-action="export-voc">导出为 Pascal VOC XML...</li>
             <li role="menuitem" data-action="export-yolo">导出为 YOLO TXT...</li>
@@ -94,7 +99,7 @@
               <label class="menubar-label">图像渲染模式</label>
               <select id="render-mode-select">
                 <option value="native">原生 (浏览器 img)</option>
-                <option value="mizchi">mizchi 后端解码</option>
+                <option value="moonbit">moonbit 后端解码</option>
               </select>
             </li>
             <li class="menubar-pad menubar-hint">
@@ -112,6 +117,9 @@
           <button class="menubar-trigger" type="button" aria-haspopup="true" aria-expanded="false">工具</button>
           <ul class="menubar-menu" role="menu">
             <li role="menuitem" data-action="rescan-classes">重新扫描类别</li>
+            <li role="menuitem" data-action="rename-class-current">重命名类别（当前图）...</li>
+            <li role="menuitem" data-action="rename-class-folder">重命名类别（整个数据集）...</li>
+            <li class="menubar-sep"></li>
             <li role="menuitem" data-action="add-prefix">添加前缀...</li>
             <li role="menuitem" data-action="add-suffix">添加后缀...</li>
             <li role="menuitem" data-action="remove-prefix">移除前缀...</li>
@@ -163,8 +171,11 @@
             <button id="save-btn" class="primary small" title="立即保存">保存</button>
           </div>
           <div class="canvas-stage" id="stage">
-            <div class="empty-hint" id="empty-hint">
-              在上方输入图片文件夹路径，然后按「载入」
+            <div class="stage-empty" id="stage-empty">
+              <img class="stage-logo" id="stage-logo" alt="MoonBit Labeler" />
+              <div class="empty-hint" id="empty-hint">
+                在上方输入图片文件夹路径，然后按「载入」
+              </div>
             </div>
             <div class="image-box" id="image-box">
               <div class="image-frame" id="image-frame">
@@ -204,6 +215,13 @@
         <span id="status-index" class="muted">0 / 0</span>
       </footer>
     </div>
+
+    <!-- Right-click menu of a class item in the sidebar. The single item
+         acts on the annotation selected on the canvas, so it is disabled
+         while there is no target. -->
+    <ul id="class-ctx-menu" class="ctx-menu" role="menu" hidden>
+      <li role="menuitem" data-action="replace-class-on-target">替换至当前目标</li>
+    </ul>
 
     <script type="module" src="/src/main.js"></script>
   </body>

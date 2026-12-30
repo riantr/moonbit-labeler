@@ -268,6 +268,7 @@ export function onFrameLoaded(natural, deps) {
 //   - canvasApi         : canvas module API
 //   - renderAnnotations : () => void
 //   - hideEmptyHint     : () => void
+//   - preserveView      : bool (optional) — keep the current zoom / pan
 //
 // Returns the new imgDisplay rect {w, h, left, top} for mouse math.
 // ============================================================
@@ -286,6 +287,7 @@ export function layoutCanvas(deps) {
     displayOverride,
     layoutToken,
     checkLayoutToken,
+    preserveView,
   } = deps;
 
   if (!canvasApi) return null;
@@ -299,9 +301,15 @@ export function layoutCanvas(deps) {
   // the previous one — much less disorienting than seeing the new frame
   // through the previous one's zoom window. This branch also gates the
   // `image.first_paint` event so it fires *once* per image.
+  //
+  // `preserveView` turns that off: in video mode every frame is a new
+  // <img> src, so the default would reset the zoom on every single
+  // frame step. Stepping through frames is how one draws the same
+  // object in several frames, and a reset view would throw away the
+  // zoom the user just made.
   const imgChanged = currentSrc !== img.src;
   if (imgChanged) {
-    canvasApi.resetView();
+    if (!preserveView) canvasApi.resetView();
     setSrcLocked(img.src);
   }
   if (imageFrame) {
@@ -335,7 +343,7 @@ export function layoutCanvas(deps) {
   // the stage and center the image inside it. Both the <img> element and
   // the canvas composite pick up the same `view.zoom` / `view.pan` so they
   // stay pixel-aligned across the entire drawing surface.
-  if (imgChanged) {
+  if (imgChanged && !preserveView) {
     canvasApi.fitView();
   }
   if (imgChanged) {

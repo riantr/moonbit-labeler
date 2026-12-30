@@ -37,27 +37,43 @@ fn is_debug_mode(args : Array[String]) -> Bool {
 
 ///|
 async fn main {
-  // Proton/CEF IPC shell entry. Loads the 0.2.5 `frontend/dist/index.html`
-  // and registers the 21 labeler ops as `ext:labeler/<op>` IPC commands.
+  // Proton/CEF IPC shell entry. Loads the `frontend/dist/index.html`
+  // and registers the 27 labeler ops as `ext:labeler/<op>` IPC commands.
   //
   // When launched with `--stdio`, skip the Proton/Chromium stack and
   // run the headless JSON-RPC bridge in `stdio_main.mbt` instead. The
-  // bridge talks the same 21 ops to the parent process over stdin/stdout,
+  // bridge talks the same 27 ops to the parent process over stdin/stdout,
   // which lets non-CEF shells (Python Qt, scripts, debug tooling) embed
   // the labeler backend without spinning up a webview.
   let args = @env.args()
   if is_stdio_mode(args) {
     run_stdio()
   } else {
-    @proton.file(
+    // Proton 0.9.0 turned the `App` builder from a chainable style
+    // (every setter returned `Self`) into a statement style (every
+    // setter returns `Unit` and mutates the app in place). Chaining
+    // `.identifier(..).capability(..)` no longer type-checks, so the
+    // builder is held in a local and configured step by step.
+    //
+    // `asset`, not `file`: an `AppEntry::File` is resolved against the
+    // *current working directory* (Proton's `resolve_entry_path` calls
+    // `@mbpath.Path(path).resolve()`), so the packaged app only found its
+    // entry HTML when it was started from its own directory. The zip we
+    // ship did not even carry that copy, so the app came up with no
+    // window at all. An `AppEntry::Asset` is resolved against the
+    // resource directory instead (`<exe dir>/Resources`, derived from
+    // `proton-package.json`), which is exactly where `proton_cli
+    // package` stages `frontend/dist` — so the entry is found whatever
+    // the working directory is, and no mirror copy is needed.
+    let app = @proton.asset(
       "MoonBit Labeler",
       "frontend/dist/index.html",
       width=1280,
       height=800,
       debug=is_debug_mode(args),
     )
-    .identifier("io.mooncakes.riantr.moonbit-labeler")
-    .capability(@proton_extension.capability(@labeler.extension()))
-    .run_or_abort()
+    app.identifier("io.mooncakes.riantr.moonbit-labeler")
+    app.capability(@proton_extension.capability(@labeler.extension()))
+    app.run_or_abort()
   }
 }

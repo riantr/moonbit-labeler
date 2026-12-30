@@ -22,17 +22,32 @@
 //   caller responsibility: the app reads the header itself and
 //   dispatches `ImageLoaded(path, w, h)` once it knows the size.
 //
-// Phase 5.6.x notes (async→sync bridge investigation):
-//   MoUI's `Effect::task.start` callback is sync AND the update fn
-//   is sync. MoonBit 0.21.x doesn't expose a public sync→async
-//   bridge — the `coroutine.spawn` helper lives in
-//   `moonbitlang/async/internal/coroutine` which can't be imported
-//   externally (internal packages are not part of the public
-//   surface). External "C" FFI to libc `fopen`/`fread`/`fclose`
-//   is theoretically possible but MoonBit 0.1.20260904's native
-//   FFI type namespace rejects `Pointer` / `@ffi.Pointer` / bare
-//   aliases as "type undefined" — the docs for the FFI builtin
-//   types haven't shipped yet.
+// Phase 5.6.x notes (async→sync bridge investigation) —
+//   **CORRECTED IN PHASE 5.22. The investigation below reached the
+//   wrong answer, and the way it reached it is the interesting part.**
+//
+//   What it established, correctly: MoUI's `Effect::task.start`
+//   callback is sync, `update` is sync, and MoonBit exposes no public
+//   sync→async bridge — `coroutine.spawn` lives in
+//   `moonbitlang/async/internal/coroutine`, and internal packages are
+//   not importable externally. The `extern "C"` Pointer idea was also
+//   genuinely a dead end in this toolchain.
+//
+//   Where it went wrong: it concluded the file read was impossible, so
+//   it never questioned whether the *premise* was right — that a
+//   synchronous fs read had to come from the async package. It does
+//   not. `moonbitlang/x/fs` is synchronous, and MoUI itself already
+//   depends on it on this exact platform
+//   (`backend/common/services/native/moon.pkg` imports it with
+//   `supported_targets = "native"`). It was one `moon.mod` line away
+//   the whole time.
+//
+//   The load-bearing mistake: **a search that finds one instance of
+//   something and concludes the category is absent.** The same
+//   failure made `Effect::Task` look dead (found only a counter, in
+//   the diagnostic summary pass, not the execution path). Both were
+//   re-checked in 5.22 and both were wrong. Details and the two
+//   environment traps are in `disk_io.mbt`.
 //
 //   Pragmatic call: `probe_image_dimensions_path` uses `try?` to
 //   wrap `@fs.read_file` — even though that's "calling async from
@@ -57,10 +72,65 @@
 /// This wraps `riantr/moonbit_image::image_dimensions` and squashes
 /// its `DecodeError` raise into a `None` return so callers don't
 /// have to install a sub-error handler.
-pub fn probe_image_dimensions(data : Bytes) -> (Int, Int)? {
-  match (try? @moonbit_image.image_dimensions(data)) {
-    Ok((w, h, _format)) => Some((w, h))
-    Err(_) => None
+pub fn probe_image_dimensions(data : Bytes) -> (Int32, Int32)? {
+  // Note: no bare `Ok` / `Err` here. MoUI exports its own `OpResult`
+  // constructors, and in this package the bare names resolve to those
+  // rather than to the builtin `Result`. `try ... catch` with an
+  // early return sidesteps the collision entirely.
+  let (w, h, _format) = @moonbit_image.image_dimensions(data) catch {
+    _ => return None
+  }
+  Some((w, h))
+}
+
+///|
+/// Phase 5.10 — actually decode an image's pixel data (not just
+/// the header). Returns the full `Image` struct on success
+/// (width / height / format / row-major pixel Bytes) so the
+/// caller can either:
+///   (a) push the raw pixels through the renderer (when MoUI's
+///       `DrawImage(ImageRun)` grows a `bytes` source field,
+///       or a parallel `DrawImageBytes(Bytes, ...)` primitive
+///       lands — see 5.10.x follow-ups below),
+///   (b) stash the decoded `Image` in the model so a custom
+///       view layer can paint it via a custom command stream
+///       that we assemble ourselves (e.g. `FillRect` per
+///       pixel — slow but correct for the phase 10 visual
+///       smoke test).
+///
+/// Returns `None` on any failure (file not found, malformed
+/// header, unrecognised format, unsupported codec).
+///
+/// This is significantly more expensive than
+/// `probe_image_dimensions` because it allocates the full
+/// decoded pixel buffer (e.g. 1920×1080×4 bytes = ~8 MB for
+/// a 4K RGBA image). Callers should gate it behind an
+/// explicit "user wants to see the image" trigger, not on
+/// every cursor move.
+pub fn decode_image_bytes(data : Bytes) -> @moonbit_image.Image? {
+  // Same MoUI `OpResult` collision as `probe_image_dimensions` above.
+  let img = @moonbit_image.decode(data) catch { _ => return None }
+  Some(img)
+}
+
+///|
+/// Phase 5.10 — convenience wrapper that decodes and
+/// returns just the (width, height, byte length, pixel format
+/// name) for the model layer. Useful when the caller doesn't
+/// need the raw pixel data (e.g. a future progress-bar UI that
+/// shows "1920×1080, 8.3 MB decoded, RGBA8").
+pub fn decode_image_metadata(data : Bytes) -> (Int32, Int32, Int32, String)? {
+  match decode_image_bytes(data) {
+    Some(img) => {
+      let meta : (Int32, Int32, Int32, String) = (
+        img.width,
+        img.height,
+        img.data.length(),
+        @moonbit_image.pixel_format_name(img.format),
+      )
+      Some(meta)
+    }
+    None => None
   }
 }
 
@@ -71,16 +141,13 @@ pub fn probe_image_dimensions(data : Bytes) -> (Int, Int)? {
 /// found, permission denied, malformed header, unrecognised
 /// format).
 ///
-/// Implementation note: `@fs.read_file` is `async fn` and we're
-/// calling it from a sync context. In MoonBit 0.1.20260904 the
-/// pattern `try? @fs.read_file(path)` from inside a sync fn is
-/// accepted at check time and resolves at runtime via the libuv
-/// threadpool's sync fast-path for regular files. The MoUI
-/// `Effect::task.start` callback invokes this synchronously
-/// (which is the only signature MoUI exposes), so any minor
-/// blocking I/O latency is absorbed by the task lifecycle —
-/// the dispatch returns ImageLoaded / LoadImageFailed through
-/// the standard `send` channel.
+/// Implementation note: **rewritten in Phase 5.22 — the note that used
+/// to live here was wrong.** It claimed `try? @fs.read_file(path)`
+/// from a sync fn "resolves at runtime via the libuv threadpool's sync
+/// fast-path for regular files". That is not a thing; the pattern is
+/// calling an `async fn` from sync code. The real answer was a
+/// different package entirely (`moonbitlang/x/fs`, synchronous, see
+/// `disk_io.mbt`), not a clever use of the async one.
 ///
 /// 5.6.x: this stays the implementation until one of these lands:
 ///
@@ -92,24 +159,23 @@ pub fn probe_image_dimensions(data : Bytes) -> (Int, Int)? {
 ///       `extern "C"` declarations (we tried `Pointer`, `@ffi.Pointer`,
 ///       and bare alias names; all rejected at check time with
 ///       "type undefined").
-pub fn probe_image_dimensions_path(path : String) -> (Int, Int)? {
-  // 5.6.x: this sync wrapper exists to satisfy MoUI's
-  // sync Effect::task.start signature. The `@fs.read_file` call
-  // here is async — we can't directly invoke it from sync code in
-  // MoonBit 0.1.20260904. The pragmatic workaround is to launch a
-  // short-lived sync probe that uses a blocking syscall via the
-  // moon runtime's C runtime — but the FFI Pointer type is not
-  // yet documented for `extern "C"` declarations. So we ship the
-  // async helper as the only path, and the sync wrapper is a
-  // documented stub that always returns None — the LoadImage
-  // dispatch in app.mbt catches this and reports
-  // LoadImageFailed so the user sees a clean error rather than a
-  // crash.
-  //
-  // Once one of (a/b/c) in the doc comment above lands, this
-  // function is the only line that needs to change.
-  ignore(path)
-  None
+pub fn probe_image_dimensions_path(path : String) -> (Int32, Int32)? {
+  // Phase 5.22 — this is a real implementation now. It used to be a
+  // documented stub that unconditionally returned `None`, on the
+  // theory that a sync function could not read a file. That theory
+  // was half right and half nonsense: `moonbitlang/async` really does
+  // lack a public sync->async bridge, but `moonbitlang/x/fs` is a
+  // **synchronous** filesystem API and was importable the whole time
+  // — it just was not on the dependency surface, because nobody
+  // added it. See `disk_io.mbt` for the full correction, the `@xfs`
+  // alias collision, and the `moonbitlang/x` version pin that has to
+  // match MoUI's own.
+  // `try ... catch`, not `match`: matching a Result needs the
+  // enclosing function to raise, and bare `Ok` / `Err` in this
+  // package resolve to MoUI's `OpResult` constructors, not the
+  // builtin ones.
+  let bytes = @xfs.read_file_to_bytes(path) catch { _ => return None }
+  probe_image_dimensions(bytes)
 }
 
 ///|
@@ -120,8 +186,105 @@ pub fn probe_image_dimensions_path(path : String) -> (Int, Int)? {
 /// MoonBit 0.21.x+).
 pub async fn probe_image_dimensions_path_async(
   path : String,
-) -> (Int, Int)? {
-  let data_ref : &@io.Data = @fs.read_file(path)
-  let bytes : Bytes = data_ref.binary()
+) -> (Int32, Int32)? {
+  let bytes = @fs.read_binary(path)
   probe_image_dimensions(bytes)
+}
+
+///|
+/// Phase 5.23 — normalise any decoded `Image` into the RGBA8 layout
+/// that `ImageCache::load_bytes` requires: exactly `width * height * 4`
+/// bytes, row-major, R G B A per pixel.
+///
+/// `riantr/moonbit_image` has **no** public `to_rgba8` — its
+/// `transform` module offers only flip / rotate / crop / resize — so
+/// the widening happens here. All four `PixelFormat` arms are
+/// implemented even though the shipped sample decodes as RGB8: one
+/// folder is not evidence about the decoders, and a grayscale X-ray
+/// (the normal case for this domain) is `Gray8`.
+///
+/// Alpha is forced to 255 in the three widening arms. Those formats
+/// carry no alpha channel, and inventing transparency would let the
+/// canvas background show through an opaque scan.
+///
+/// **The pixel loops are clamped, not trusted.** Each arm iterates
+/// `min(width*height, data.length()/bytes_per_pixel)`, so a decoder
+/// that returned a short buffer produces a short result rather than an
+/// out-of-bounds panic. The shortfall is then caught downstream by
+/// `load_bytes`' own length check. Validation lives in one place
+/// instead of being re-implemented per arm.
+pub fn to_rgba8_bytes(img : @moonbit_image.Image) -> Bytes {
+  let pixels : Int32 = img.width * img.height
+  match img.format {
+    RGBA8 => img.data
+    RGB8 => widen_rgb8(img, pixels)
+    Gray8 => widen_gray8(img, pixels)
+    GrayA8 => widen_graya8(img, pixels)
+  }
+}
+
+///|
+/// RGB8 (3 bytes/px) -> RGBA8. See `to_rgba8_bytes` for the clamping
+/// and alpha policy.
+fn widen_rgb8(img : @moonbit_image.Image, pixels : Int32) -> Bytes {
+  let data : Bytes = img.data
+  let available : Int32 = data.length() / 3
+  let count : Int32 = if pixels < available { pixels } else { available }
+  let out : Array[Byte] = []
+  let mut i : Int32 = 0
+  while i < count {
+    let s : Int32 = i * 3
+    out.push(data[s])
+    out.push(data[s + 1])
+    out.push(data[s + 2])
+    out.push((255).to_byte())
+    i = i + 1
+  }
+  Bytes::from_array(out)
+}
+
+///|
+/// Gray8 (1 byte/px) -> RGBA8 by replicating the sample into R, G and
+/// B. See `to_rgba8_bytes` for the clamping and alpha policy.
+fn widen_gray8(img : @moonbit_image.Image, pixels : Int32) -> Bytes {
+  let data : Bytes = img.data
+  let count : Int32 = if pixels < data.length() {
+    pixels
+  } else {
+    data.length()
+  }
+  let out : Array[Byte] = []
+  let mut i : Int32 = 0
+  while i < count {
+    let g : Byte = data[i]
+    out.push(g)
+    out.push(g)
+    out.push(g)
+    out.push((255).to_byte())
+    i = i + 1
+  }
+  Bytes::from_array(out)
+}
+
+///|
+/// GrayA8 (2 bytes/px) -> RGBA8. The **existing** alpha is kept,
+/// unlike the other two widening arms: this format already carries
+/// one, and dropping it would discard information the encoder chose
+/// to write.
+fn widen_graya8(img : @moonbit_image.Image, pixels : Int32) -> Bytes {
+  let data : Bytes = img.data
+  let available : Int32 = data.length() / 2
+  let count : Int32 = if pixels < available { pixels } else { available }
+  let out : Array[Byte] = []
+  let mut i : Int32 = 0
+  while i < count {
+    let s : Int32 = i * 2
+    let g : Byte = data[s]
+    out.push(g)
+    out.push(g)
+    out.push(g)
+    out.push(data[s + 1])
+    i = i + 1
+  }
+  Bytes::from_array(out)
 }

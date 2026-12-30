@@ -1,0 +1,665 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+# Cancel any in-flight run for the same branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The MoonBit toolchain is PINNED, not floating.
+  #
+  # Both install scripts (install/unix.sh, install/powershell.ps1) default to
+  # "latest", and "latest" is now MoonBit 1.0.0-rc1 -- a release candidate.
+  # A pipeline that floats is one you cannot reproduce: the bytes we publish
+  # would depend on which toolchain happened to be current on the day.
+  #
+  # The pin was originally forced by proton_cli 0.10.1, which cannot be built
+  # by the 1.0 stdlib:
+  #
+  #     Error [4021] Value CancellationHandler not found in package `process`
+  #       proton_cli sources, lines 535 and 546
+  #       (@process.CancellationHandler(async fn(pid) { ... }))
+  #
+  # In 1.0 the type is declared `struct CancellationHandler(...)` -- no longer
+  # exported -- and the API moved to @process.graceful_cancel /
+  # @process.hard_cancel. proton_cli 0.9.0 fails on 1.0 as well, with a
+  # different pair of errors: proton_cefsetup's `read_into` and
+  # proton_package's `read_exactly_at`, both gone from the 1.0 stdlib.
+  #
+  # proton_cli 0.11.1 no longer references CancellationHandler at all, so the
+  # constraint that forced the pin is gone -- but the pin STAYS, because
+  # 0.10.22+124d61d05 is the toolchain this tree is verified against and
+  # 1.0.0-rc1 is still a candidate. (Measured: `moon install
+  # moonbit-community/proton_cli@0.12.2` exits 0 under 0.10.22+124d61d05 --
+  # re-measured 2026-12-30 with the Proton 0.12.2 bump, and the packaged app
+  # boots and passes the stdio black-box suites.)
+  #
+  # This source tree compiles under BOTH toolchains -- measured on
+  # 1.0.0-rc1 and on 0.10.22+124d61d05: `moon fmt --check` exit 0,
+  # `moon check --target native` exit 0, `moon test` 99/99 -- so the pin
+  # costs nothing except reproducibility.
+  MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
+
+jobs:
+  # Format + typo gate. Runs on a single OS — neither moon fmt nor
+  # typos has OS-specific output, so a single matrix entry is enough.
+  lint:
+    name: lint (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install moon
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Cache moon deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            .mooncakes
+            .moon-agent-cache
+            .proton
+            ~/.proton/store
+          key: moon-cache-${{ runner.os }}-${{ hashFiles('moon.mod', 'app_moui/moon.mod') }}
+          restore-keys: moon-cache-${{ runner.os }}-
+
+      # A cold runner has an empty registry index, so any dependency
+      # that must come from mooncakes.io fails to resolve until the
+      # index is fetched. `.mooncakes/` is gitignored, so there is no
+      # vendored copy to fall back on. This failure mode is invisible
+      # locally because a developer machine has a warm
+      # `~/.moon/registry`; upstream's own setup action
+      # (moonbit-docs .github/actions/setup) does the same thing.
+      - name: Fetch registry index
+        run: moon update
+
+      - name: moon fmt --check
+        run: moon fmt --check
+
+      - name: Install typos-cli
+        run: cargo install typos-cli --locked
+        # Fall back to GitHub-hosted download if cargo install is unreliable.
+        continue-on-error: true
+        shell: bash
+
+      - name: typos
+        run: |
+          if command -v typos >/dev/null 2>&1; then
+            typos --config _typos.toml
+          else
+            echo "typos not available; skipping"
+          fi
+
+  # The frontend half of the app has its own black-box suite under
+  # frontend/qa/ — the pickers (webkit-pickers.js) and the video
+  # controller (video.js). **It was never run by any workflow**, so a
+  # regression in the folder picker or in the per-frame video semantics
+  # could reach a release unnoticed: `moon test` only covers the MoonBit
+  # side, and the packaged app is only smoke-checked for "it starts".
+  #
+  # The suite is jsdom-only — no browser, no CEF, no MoonBit build — so
+  # it is a fast gate. What it locks is the frontend's half of the
+  # video contract: one annotation set per frame (a box drawn on frame 5
+  # must not reappear on frame 9), "copy this frame to the next" keeping
+  # the object ids but not the coordinates, and the annotated-frame
+  # list staying in step with what was actually written.
+  #
+  # The glob is unquoted on purpose: bash expands it, so the command
+  # works on any Node version. Locally on Windows, quote it instead
+  # (node --test "qa/*.test.mjs"), because PowerShell does not expand
+  # globs.
+  frontend-qa:
+    name: frontend QA (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Frontend deps
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend black-box tests
+        working-directory: frontend
+        run: node --test qa/*.test.mjs
+
+  # Build + test on Linux. proton packaging is Windows-only and is
+  # covered by the windows job below.
+  test-linux:
+    name: test (ubuntu, native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install moon
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Cache moon deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            .mooncakes
+            .moon-agent-cache
+            .proton
+            ~/.proton/store
+          key: moon-cache-${{ runner.os }}-${{ hashFiles('moon.mod', 'app_moui/moon.mod') }}
+          restore-keys: moon-cache-${{ runner.os }}-
+
+      # See the note in the lint job: a cold runner's registry index is
+      # empty, and `.mooncakes/` is gitignored, so `moon check` cannot
+      # resolve the mooncakes.io dependencies without this.
+      - name: Fetch registry index
+        run: moon update
+
+      # Proton's module prebuild (proton/build.mjs) unconditionally runs
+      # `pkg-config --cflags gtk+-3.0 x11` on Linux and throws if either
+      # package is missing. A stock ubuntu runner has neither, which is
+      # what produced:
+      #   Error: Package gtk+-3.0 was not found in the pkg-config search path
+      #   Failed to run prebuild script for module moonbit-community/proton
+      #
+      # This prebuild is **module-level**: it runs for any `moon test` /
+      # `moon build` in this module. Scoping the test to specific
+      # packages with -p does NOT avoid it, and the lint job needs
+      # neither this nor the SDK below because `moon fmt --check` does
+      # not build.
+      - name: Install Proton's Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev
+
+      # No proton_cli, and no CEF SDK, in this job -- both are
+      # deliberately unnecessary here.
+      #
+      # An earlier revision ran `proton_cli cef setup` here and it died
+      # with `proton_cli: command not found` (exit 127). The conclusion
+      # drawn at the time -- that proton_cli is not installable in CI --
+      # was WRONG. It is an ordinary mooncakes binary package; the
+      # Proton README installs it with
+      #
+      #   moon install moonbit-community/proton_cli@<version>
+      #
+      # which drops the binary in ~/.moon/bin, already on GITHUB_PATH.
+      # The original step failed only because it never installed it.
+      #
+      # It is still not wanted in this job, for a different reason. The
+      # CEF SDK is read at **link** time only: proton/build.mjs computes
+      # ~/.proton/store/<platform>/cef-<sha>-layout-<n>/sdk and passes it
+      # to the linker in a link_configs entry keyed to exactly one
+      # package,
+      #
+      #   moonbit-community/proton/internal/native/ffi
+      #
+      # and nothing checked or tested here reaches that package. The two
+      # tested packages depend on `proton/extension`, whose imports are
+      # async, proton/command, proton_ffi and proton_contract.
+      #
+      # Measured rather than assumed, because a warm _build/ hides this:
+      # with PROTON_RUNTIME_STORE pointed at an empty directory and
+      # --target-dir at a fresh path (forcing a real cold build, 63
+      # tasks), `moon check --target native` exits 0. Repeating that
+      # with the warm cache reports "ran 2 tasks" and proves nothing.
+      #
+      # The GTK packages above are a separate matter and are still
+      # required: the prebuild is module-level, so it runs for the whole
+      # proton module as soon as any package in it is built, and
+      # platformConfig() calls pkg-config unconditionally on Linux.
+
+      - name: moon check
+        run: moon check --target native --diagnostic-limit 40
+
+      # Scoped to the two packages that hold every test (55 of them:
+      # the root package's blackbox drivers plus extensions/labeler's
+      # suite). `app/` is the Proton/CEF executable and contributes no
+      # tests, so excluding it just keeps the test build smaller.
+      # Verified: this exact invocation runs 55/55 locally, the same
+      # count as an unscoped `moon test`.
+      #
+      # Correction to an earlier claim in this file: the scoping does
+      # NOT avoid the Proton CEF work. That is a **module-level**
+      # prebuild, so it runs for any `moon test` / `moon build` in this
+      # module no matter which packages are selected — which is why the
+      # ubuntu job needed the GTK packages and the CEF SDK step above,
+      # and why the windows job needs the SDK step.
+      - name: moon test
+        run: >-
+          moon test
+          -p riantr/moonbit_labeler
+          -p riantr/moonbit_labeler/extensions/labeler
+          --target native --diagnostic-limit 40
+
+  # The published package has to stay usable from ANOTHER MoonBit
+  # project. `moon check` and `moon test` inside this repository prove
+  # that the SOURCE compiles and behaves; they say nothing about the
+  # copy on mooncakes.io, which is the one a consumer actually resolves.
+  # The metadata a consumer sees -- the package path, the
+  # `supported_targets = "+native"` constraint, the dependency pins --
+  # exists only in the registry copy, so that is where a packaging
+  # mistake hides.
+  #
+  # This job therefore does what a real consumer does: scaffold a
+  # throwaway module, `moon add riantr/moonbit_labeler` from the
+  # registry, drop in the very same sample that lives in
+  # examples/consumer/, then check it, build it and run it.
+  #
+  # The script is the one a developer can also run locally, so the CI
+  # job and the README cannot drift apart from each other.
+  #
+  # Linux rather than Windows, on purpose: the package declares
+  # `supported_targets = "+native"`, so the claim worth testing is that
+  # it is consumable as a native library on a platform other than the
+  # one the GUI ships on.
+  consumer:
+    name: consumer (published package, ubuntu, native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install moon
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      # Same cold-runner registry problem as the other ubuntu jobs: a
+      # fresh checkout has an empty index and `.mooncakes/` is
+      # gitignored, so nothing can resolve until the index is fetched.
+      - name: Fetch registry index
+        run: moon update
+
+      # Proton's module-level prebuild runs `pkg-config --cflags
+      # gtk+-3.0 x11` unconditionally on Linux and throws if either
+      # package is missing. The prebuild is module-level, so it fires
+      # for the consumer module too -- `extensions/labeler` imports
+      # `moonbit-community/proton/core` and `proton/extension`, so the
+      # proton module is in the dependency graph either way.
+      #
+      # The CEF SDK itself is NOT needed here: the prebuild only
+      # computes a path under ~/.proton/store, and the link config it
+      # produces is keyed to `proton/internal/native/ffi`, which the
+      # consumer never builds. `moon check` and `moon run` on the
+      # consumer never reach that package.
+      - name: Install Proton's Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev
+
+      - name: Consumer check (registry round-trip)
+        run: bash examples/consumer/run.sh
+
+  # Windows run builds the CEF/Proton exe + verifies the smoke
+  # pipeline (frontend build + staging + CDP screenshot).
+  test-windows:
+    name: test + proton package (windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install moon
+        # The Windows installer is `install/powershell.ps1`. The URL
+        # this step used to name — `install/windows.ps1` — does not
+        # exist, and that is why every run in this repo's history has
+        # failed at this step with exit code 1, before moon was ever
+        # installed. Confirmed three ways: MoonBit's own docs and
+        # download page both name `powershell.ps1`; moonbitlang/moon
+        # installs moon on its Windows runners with exactly this URL;
+        # and `https://cli.moonbitlang.com/install/powershell.ps1`
+        # returns 200 (3218 bytes) while `install/windows.ps1` does
+        # not resolve.
+        run: |
+          Invoke-WebRequest -UseBasicParsing -Uri https://cli.moonbitlang.com/install/powershell.ps1 -OutFile install.ps1
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Cache moon deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            .mooncakes
+            .moon-agent-cache
+            .proton
+            # The CEF runtime store: ~445 MB per platform, and
+            # `proton_cli setup` below repopulates it every run
+            # unless it is cached. Proton 0.3.3 moved this out of the
+            # repo (.proton/runtimes/) to
+            # ~/.proton/store/<platform>/cef-<sha>-layout-<n>/sdk, so
+            # the repo-local .proton entry above no longer covers it.
+            ~/.proton/store
+          key: moon-cache-${{ runner.os }}-${{ hashFiles('moon.mod', 'app_moui/moon.mod', 'proton.project.json') }}
+          restore-keys: moon-cache-${{ runner.os }}-
+
+      # Same cold-runner registry problem as the two ubuntu jobs.
+      - name: Fetch registry index
+        run: moon update
+
+      # proton_cli is an ordinary mooncakes binary package. Per the
+      # Proton README the install is:
+      #
+      #   moon install moonbit-community/proton_cli@<version>
+      #
+      # which puts the executable in ~/.moon/bin -- already on
+      # GITHUB_PATH from the "Install moon" step above, so nothing else
+      # is needed to make it resolvable on PATH.
+      #
+      # The CLI is installed @latest on purpose (owner request
+      # 2026-12-30). The README states the lockstep rule: "All published
+      # Proton modules use one lockstep version. The CLI, framework,
+      # extensions, packager, code generator, and CEF setup tool must
+      # come from the same release." Installing @latest means the CLI
+      # tracks the newest Proton release, while moon.mod pins the
+      # framework to a specific version -- so the two can drift out of
+      # lockstep if proton itself is bumped in moon.mod without also
+      # re-running this workflow. The tradeoff is accepted: the CLI only
+      # needs to build under the pinned toolchain, and the framework
+      # version that actually compiles the app comes from moon.mod.
+      #
+      # Measured 2026-12-30: `moon install
+      # moonbit-community/proton_cli@latest` (= 0.12.2 at that date)
+      # builds under 0.10.22+124d61d05.
+      #
+      # The CLI version is also a SCHEMA pin: 0.11.x reads
+      # `frontend.before_dev` as `{ "program": ..., "args": [...] }` and
+      # rejects the 0.10.x string form outright ("frontend.before_dev must
+      # be an object with program and args"). proton.project.json cannot
+      # satisfy both, so the config and the CLI have to move together.
+      - name: Install proton_cli
+        run: moon install moonbit-community/proton_cli@latest
+
+      # Populates the CEF runtime store that proton/build.mjs points the
+      # linker at: ~/.proton/store/win32-x64/cef-<sha>-layout-<n>/sdk,
+      # and installs the `cef_process.exe` subprocess binary. The native
+      # stubs under proton/internal/native/ffi #include
+      # "include/capi/cef_*_capi.h" relative to the SDK, so without this the
+      # `moon build` below dies with
+      #   C1083: Cannot open include file: 'include/capi/cef_browser_capi.h'
+      #
+      # The SDK is ~445 MB, which is why ~/.proton/store is in the cache
+      # paths above -- otherwise every run re-downloads it. Only
+      # `moon build` and `proton_cli package` need it; `moon check` and
+      # `moon test` were measured not to (see the test-linux job).
+      #
+      # **The command is `proton_cli setup`, not `proton_cli cef setup`.**
+      # The `cef` subcommand used to carry a `setup` action (0.3.4 had
+      # `cef setup` / `cef requirements`); from 0.5.x onwards `cef` only
+      # answers `requirements`, and the download moved to the top-level
+      # `setup` command ("Prepare the shared Proton runtime and
+      # subprocess executable"). Calling the old name is an argparse usage
+      # error, so the job died at this step with nothing of ours running:
+      # the run at sha e88992b and the run at sha 6e1f47e both failed
+      # here, and the second one failed with the retry loop too -- which is
+      # what showed the failure was deterministic and not a flaky
+      # download.
+      #
+      # The download is still retried: it is ~850 MB on Windows and a
+      # single flaky connection should not cost the whole job.
+      - name: Fetch the Proton CEF SDK
+        run: |
+          $ok = $false
+          for ($i = 1; $i -le 3; $i++) {
+            Write-Host "proton_cli setup: attempt $i of 3"
+            proton_cli setup
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            Write-Host "attempt $i failed with exit code $LASTEXITCODE"
+            if ($i -lt 3) { Start-Sleep -Seconds (30 * $i) }
+          }
+          if (-not $ok) { throw "proton_cli setup failed after 3 attempts" }
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Frontend deps
+        working-directory: frontend
+        run: npm ci
+
+      - name: moon check
+        run: moon check --target native --diagnostic-limit 40
+
+      # Scoped, for the same reason as the ubuntu job's test step.
+      - name: moon test
+        run: >-
+          moon test
+          -p riantr/moonbit_labeler
+          -p riantr/moonbit_labeler/extensions/labeler
+          --target native --diagnostic-limit 40
+
+      # Restored. These compile app/ -- the only package in the module
+      # that reaches proton/internal/native/ffi -- so unlike check and
+      # test above they genuinely require the CEF SDK, which is why this
+      # is the only job that installs proton_cli and runs `setup`.
+      # Verified locally against Proton 0.9.0: `moon build --target
+      # native` exits 0.
+      - name: moon build
+        run: moon build --target native
+
+      # --format app stages the application without a zip. This job only
+      # proves that the exe and the CEF runtime stage correctly; the
+      # portable zip is assembled by release.yml, with scripts/make_zip.py
+      # rather than `tar -a` (which writes a tar with a .zip name on
+      # Windows' bsdtar).
+      #
+      # Note this does NOT gate the mooncakes release: publish.yml
+      # ships the pure-MoonBit package and never invokes proton_cli.
+      # This is coverage that the Windows exe actually builds.
+      - name: proton_cli package
+        run: proton_cli package --format app
+
+      # The stdio-bridge black-box tests drive the *packaged* app over the
+      # real --stdio JSON-RPC bridge -- the same wire format the CEF
+      # frontend uses. They cover the async half of the ops that a MoonBit
+      # `test` block cannot call (the compiler rejects it: "cannot call
+      # async function in non-async function").
+      #
+      # The packaged app dir is what they need: the exe links against
+      # libcef even in --stdio mode, so a bare `moon build` output exits
+      # with STATUS_DLL_NOT_FOUND (0xC0000135).
+      #
+      # ffmpeg is installed so the video test can assert the *success*
+      # path (--expect-ffmpeg) instead of only the "tool missing" path.
+      - name: Install ffmpeg
+        run: |
+          choco install ffmpeg -y --no-progress
+          # choco writes the machine PATH; this step's shell was started
+          # before that, so re-read it.
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+          ffmpeg -version
+
+      - name: Stdio bridge black-box tests
+        run: |
+          $exe = "target/proton-dist/moonbit-labeler/moonbit-labeler.exe"
+          if (-not (Test-Path $exe)) { throw "packaged exe not found: $exe" }
+          node tests/stdio/class_revision_stdio_blackbox.test.mjs $exe
+          node tests/stdio/video_stdio_blackbox.test.mjs $exe --expect-ffmpeg
+
+  # app_moui/ is a SECOND MoonBit module -- its own moon.mod, its own
+  # .mooncakes/ -- and it is not a workspace member: moon.work lists only
+  # ".". So nothing above builds it, and it had no CI coverage at all.
+  # That is how it sat broken across a whole moon toolchain upgrade
+  # (moon 0.1.20261012 rejects a deprecated moon.mod.json, and the
+  # Milky2018/css that moui pinned declared `enum Float`, now a
+  # reserved type name) without any job turning red. This job exists to
+  # make that class of failure visible again.
+  #
+  # `moon check` is the gate, not `moon test`, and the reason is specific
+  # rather than general: `moon test` invokes the MoUI module prebuilds,
+  # which on Linux need node + pkg-config + libglib2.0-dev +
+  # wayland-protocols. The 365 tests themselves DO run in the
+  # app-moui-windows job below, and they need nothing from the shipped
+  # dataset -- the 16 tests that used to read data/Image@skin now
+  # generate their own files under _build/ (see
+  # app_moui/p526_fixture_test.mbt), because data/ is gitignored
+  # per-deployment data and could not gate CI.
+  app-moui:
+    name: check (app_moui, ubuntu, native)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app_moui
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install moon
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Cache moon deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            app_moui/.mooncakes
+            .mooncakes
+          key: moon-cache-appmoui-${{ runner.os }}-${{ hashFiles('app_moui/moon.mod', 'moon.mod') }}
+          restore-keys: moon-cache-appmoui-${{ runner.os }}-
+
+      # Same cold-runner registry problem as the other jobs: a fresh
+      # checkout has an empty index and no .mooncakes/.
+      - name: Fetch registry index
+        run: moon update
+
+      # No Linux build dependencies here, and that is measured rather than
+      # assumed. wzzc-dev/moui/build.js does run
+      # `pkg-config --cflags glib-2.0 gio-2.0` on Linux, which suggested
+      # installing libglib2.0-dev -- an earlier revision of this file
+      # did exactly that. But `moon test` and `moon build` both invoke
+      # the MoUI prebuilds and `moon check` is the one command that does
+      # not. Measured on WSL Ubuntu 26.04 with neither glib-2.0 nor
+      # gio-2.0 installed and no node on PATH: `moon check --target
+      # native` against a brand-new --target-dir exits 0 over 80 tasks
+      # with zero mentions of prebuild, pkg-config or node. The same
+      # tree's `moon build` and `moon test` both fail immediately with
+      #
+      #   Running prebuild script for module wzzc-dev/moui
+      #     needs `node` executable in PATH
+      #
+      # and with node supplied, `wzzc-dev/window`'s prebuild then demands
+      #
+      #   xdg-shell protocol XML not found at
+      #     /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml;
+      #     install wayland-protocols
+      #
+      # so a Linux test run wants node + pkg-config + libglib2.0-dev +
+      # wayland-protocols, each confirmed only by a CI round-trip.
+      # Windows wants none of it, so the 365 tests run in the
+      # app-moui-windows job below and this one stays check-only.
+
+      # Belt-and-braces. `moui@0.10.4` pulls `moon_accesskit@0.4.2`, which
+      # ships a proper `moon.mod`, so a clean resolve leaves zero
+      # `moon.mod.json` files and this loop finds nothing to migrate. It
+      # stays because a future dependency could reintroduce one: moon
+      # 0.1.20261012+ rejects a deprecated `moon.mod.json` outright, and
+      # `.mooncakes/` is gitignored and re-fetched, so it would come back
+      # on every clean checkout. Fix it per package -- `moon fmt` at the
+      # module root only formats this module's own packages and silently
+      # does nothing for a dependency.
+      #
+      # The `moon check` in front is not a smoke test -- it is there to
+      # MATERIALISE the cache, and it is expected to fail on a cold
+      # runner. `moon update` only refreshes the registry index; package
+      # sources are fetched during a build. So without this line the
+      # loop below scans an empty .mooncakes/, reports "no deprecated
+      # manifests found", and the very next step fails on the manifest it
+      # just claimed was absent. Its non-zero exit is swallowed on
+      # purpose; the real gate is the `moon check` after it, which fails
+      # for any other reason too.
+      - name: Migrate deprecated moon.mod.json in cached dependencies
+        run: |
+          moon check --target native >/dev/null 2>&1 || true
+          found=0
+          while IFS= read -r -d '' manifest; do
+            found=1
+            pkg="$(dirname "$manifest")"
+            echo "migrating ${pkg#.mooncakes/}"
+            ( cd "$pkg" && moon fmt )
+          done < <(find .mooncakes -name moon.mod.json -print0 2>/dev/null)
+          if [ "$found" = 1 ]; then
+            echo "migrated one or more cached manifests"
+          else
+            echo "no deprecated manifests found"
+          fi
+
+      - name: moon check
+        run: moon check --target native --diagnostic-limit 60
+
+  # The 365 app_moui tests, on Windows.
+  #
+  # Split from the check above because `moon test` *does* invoke the MoUI
+  # module prebuilds (the claim that prebuilds only fire on "the compile
+  # path" was too loose -- `moon check` is the exception, not `moon test`).
+  # On Linux those prebuilds need node, pkg-config, libglib2.0-dev and
+  # wayland-protocols, discovered one failure at a time. Windows needs
+  # none of it, and it is MoUI's primary target anyway.
+  #
+  # Nothing here needs the shipped dataset. The tests that used to read
+  # data/Image@skin now generate their own files under _build/ (see
+  # app_moui/p526_fixture_test.mbt), because data/ is gitignored
+  # per-deployment data and could not gate CI. Verified in a fresh clone
+  # with data/Image@skin absent: 365/365.
+  app-moui-windows:
+    name: test (app_moui, windows, native)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app_moui
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install moon
+        run: |
+          Invoke-WebRequest -UseBasicParsing -Uri https://cli.moonbitlang.com/install/powershell.ps1 -OutFile install.ps1
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Cache moon deps
+        uses: actions/cache@v4
+        with:
+          path: app_moui/.mooncakes
+          key: moon-cache-appmoui-win-${{ runner.os }}-${{ hashFiles('app_moui/moon.mod', 'moon.mod') }}
+          restore-keys: moon-cache-appmoui-win-${{ runner.os }}-
+
+      - name: Fetch registry index
+        run: moon update
+
+      # Same moon.mod.json migration as the ubuntu app-moui job, for the
+      # same reasons: `moon update` refreshes only the index -- package
+      # sources are fetched during a build, so without the check in front
+      # the loop would scan an empty .mooncakes/ and the next step would
+      # die on the manifest it just claimed was absent. With moui@0.6.1
+      # the chain resolves to moon_accesskit@0.4.2, which ships a proper
+      # moon.mod, so this currently finds nothing to migrate.
+      - name: Migrate deprecated moon.mod.json in cached dependencies
+        run: |
+          moon check --target native *> $null
+          $manifests = Get-ChildItem .mooncakes -Filter moon.mod.json -Recurse -ErrorAction SilentlyContinue
+          if (-not $manifests) {
+            Write-Output "no deprecated manifests found"
+          }
+          else {
+            foreach ($m in $manifests) {
+              Write-Output ("migrating " + $m.Directory.FullName)
+              Push-Location $m.Directory.FullName
+              try { moon fmt } finally { Pop-Location }
+            }
+            Write-Output "migrated one or more cached manifests"
+          }
+        shell: pwsh
+
+      - name: moon test
+        run: moon test --target native --diagnostic-limit 60

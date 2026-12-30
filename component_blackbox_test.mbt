@@ -18,7 +18,7 @@
 // ---------------------------------------------------------------------------
 
 ///|
-fn bytes_from(values : Array[Int]) -> Bytes {
+fn bytes_from(values : Array[Int32]) -> Bytes {
   // Each value is converted to its low 8 bits via Int::to_byte(),
   // matching the helper used in gherkin_blackbox_test.mbt.
   let buf = Array::make(values.length(), b'\x00')
@@ -35,7 +35,7 @@ fn bytes_from(values : Array[Int]) -> Bytes {
 ///|
 fn comp_bmp_1x1_black_24bpp() -> Bytes {
   // 58 bytes: 14-byte file header + 40-byte DIB header + 4-byte pixel row
-  let bytes : Array[Int] = [
+  let bytes : Array[Int32] = [
     // file header
     0x42, 0x4D, // "BM"
      0x3A, 0x00, 0x00, 0x00, // file size = 58
@@ -64,7 +64,7 @@ fn comp_qoi_1x1_red_rgba() -> Bytes {
   // 24 bytes: 'qoif' magic + BE(width=1) + BE(height=1) + channels +
   // colorspace + OP_RGB(255,0,0) + 8-byte end marker.
   // Matches the layout used by gherkin_blackbox_test.mbt.
-  let bytes : Array[Int] = [
+  let bytes : Array[Int32] = [
     0x71, 0x6F, 0x69, 0x66, // "qoif"
      0x00, 0x00, 0x00, 0x01, // width = 1
      0x00, 0x00, 0x00, 0x01, // height = 1
@@ -214,7 +214,9 @@ test "component: image_dimensions on encoded BMP stays consistent" {
 
 ///|
 test "component: image_path_to_label_path maps Image@X/<file>.jpg to Label@X/<file>.json" {
-  let got = @labeler.image_path_to_label_path("D:/datasets/Image@CARS.Part.01/1800003_0.jpg")
+  let got = @labeler.image_path_to_label_path(
+    "D:/datasets/Image@CARS.Part.01/1800003_0.jpg",
+  )
   assert_eq(got, "D:/datasets/Label@CARS.Part.01/1800003_0.json")
 }
 
@@ -255,7 +257,9 @@ test "component: image_path_to_label_path falls back to in-folder .json for bare
   // A flat folder of photos (no Image@ prefix anywhere) should still
   // produce a usable label path. This is the "user just dropped a
   // bunch of JPGs in a folder" path.
-  let got = @labeler.image_path_to_label_path("/home/user/pics/2024-01-15/IMG_0001.bmp")
+  let got = @labeler.image_path_to_label_path(
+    "/home/user/pics/2024-01-15/IMG_0001.bmp",
+  )
   assert_eq(got, "/home/user/pics/2024-01-15/IMG_0001.json")
 }
 
@@ -277,7 +281,9 @@ test "component: image_path_to_label_path uses backslash for backslash input on 
 
 ///|
 test "component: video_path_to_label_path mirrors the image rule for Video@X/<file>.mp4" {
-  let got = @labeler.video_path_to_label_path("D:/datasets/Video@clip/run_001.mp4")
+  let got = @labeler.video_path_to_label_path(
+    "D:/datasets/Video@clip/run_001.mp4",
+  )
   assert_eq(got, "D:/datasets/Label@clip/run_001.json")
 }
 
@@ -304,7 +310,9 @@ test "component: video_path_to_label_path falls back to in-folder .json for non-
 
 ///|
 test "component: derive_label_dir_from_image_dir maps Image@X/ to Label@X/" {
-  let got = @labeler.derive_label_dir_from_image_dir("D:/datasets/Image@CARS.Part.01")
+  let got = @labeler.derive_label_dir_from_image_dir(
+    "D:/datasets/Image@CARS.Part.01",
+  )
   assert_eq(got, "D:/datasets/Label@CARS.Part.01")
 }
 
@@ -342,7 +350,9 @@ test "component: derive_label_dir_from_image_dir preserves dot in Image@<rest> l
   // (including the dot) is preserved. (Note: the function is called
   // with the resolved image dir, not a file path, so the leaf is
   // the trailing segment — no extra "/2024" suffix here.)
-  let got = @labeler.derive_label_dir_from_image_dir("D:/data/Image@CARS.Part.01")
+  let got = @labeler.derive_label_dir_from_image_dir(
+    "D:/data/Image@CARS.Part.01",
+  )
   assert_eq(got, "D:/data/Label@CARS.Part.01")
 }
 
@@ -350,8 +360,85 @@ test "component: derive_label_dir_from_image_dir preserves dot in Image@<rest> l
 test "component: derive_label_dir_from_image_dir treats Image@-less deep tree as in-folder" {
   // A nested dir that does NOT start with `Image@` is in-folder,
   // even if the parent happens to.
-  let got = @labeler.derive_label_dir_from_image_dir("D:/data/photos/day-2024-01-15")
+  let got = @labeler.derive_label_dir_from_image_dir(
+    "D:/data/photos/day-2024-01-15",
+  )
   assert_eq(got, "D:/data/photos/day-2024-01-15")
+}
+
+// ---------------------------------------------------------------------------
+// Component: derive_label_dir_from_media_dir — the Video@ prefix
+//
+// A video dataset pairs `Video@<name>/` with `Label@<name>/`, exactly
+// like an image dataset pairs `Image@<name>/` with `Label@<name>/`:
+// `video_path_to_label_path` writes the per-frame annotation sets into
+// the sibling `Label@<name>` folder.
+//
+// The label-dir derivation used to understand only the `Image@`
+// prefix, so a video dataset resolved to its own media folder — a
+// folder that holds no label documents at all. The class sidebar then
+// fell back to the built-in seed list with every count at 0, and the
+// video's own classes never appeared.
+//
+// These tests pin the mapping for both media kinds, and the FS-level
+// behaviour is pinned by the `scan_classes` test below.
+// ---------------------------------------------------------------------------
+
+///|
+test "component: derive_label_dir_from_media_dir maps Video@X/ to Label@X/" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:/datasets/Video@demo")
+  assert_eq(got, "D:/datasets/Label@demo")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir maps Image@X/ to Label@X/" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:/datasets/Image@CARS")
+  assert_eq(got, "D:/datasets/Label@CARS")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir handles Video@X at FS root" {
+  // No leading parent — the result must not have a leading separator.
+  let got = @labeler.derive_label_dir_from_media_dir("Video@demo")
+  assert_eq(got, "Label@demo")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir accepts Windows backslash separator" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:\\datasets\\Video@demo")
+  assert_eq(got, "D:\\datasets\\Label@demo")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir preserves dot in Video@<rest> leaf" {
+  // CARS-style dataset names with dots in the leaf must round-trip
+  // verbatim — only the leading `Video@` is stripped.
+  let got = @labeler.derive_label_dir_from_media_dir(
+    "D:/data/Video@CARS.Part.01",
+  )
+  assert_eq(got, "D:/data/Label@CARS.Part.01")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir keeps a bare Video@ as in-folder" {
+  // `Video@` with an empty <rest> is not a dataset folder — the same
+  // rule a bare `Image@` follows.
+  let got = @labeler.derive_label_dir_from_media_dir("D:/data/Video@")
+  assert_eq(got, "D:/data/Video@")
+}
+
+///|
+test "component: derive_label_dir_from_media_dir keeps in-folder as-is" {
+  let got = @labeler.derive_label_dir_from_media_dir("D:/data/clips")
+  assert_eq(got, "D:/data/clips")
+}
+
+///|
+test "component: derive_label_dir_from_image_dir resolves Video@X too" {
+  // The published name is kept for API compatibility — it must not
+  // answer differently from the media-dir helper.
+  let got = @labeler.derive_label_dir_from_image_dir("D:/datasets/Video@demo")
+  assert_eq(got, "D:/datasets/Label@demo")
 }
 
 // ---------------------------------------------------------------------------
@@ -448,9 +535,7 @@ async test "component: dispatch_op serialize_label round-trips a modern label" {
 /// discrimination: a path is either enumerable (directory) or it
 /// isn't, and `readdir` reliably raises on the latter.
 async fn rm_rf(path : String) -> Unit {
-  let exists = @fs.exists(path) catch {
-    _ => false
-  }
+  let exists = @fs.exists(path) catch { _ => false }
   if !exists {
     return
   }
@@ -468,14 +553,16 @@ async fn rm_rf(path : String) -> Unit {
     }
     return
   }
-  let names = @fs.readdir(path) catch {
-    _ => []
-  }
+  let names = @fs.readdir(path) catch { _ => [] }
   for n in names {
     // Forward-slash join works on both Windows and POSIX; the
     // async fs normalises the separator internally.
     rm_rf(path + "/" + n)
   }
+  // `@fs.rmdir` is the directory remover in both `moonbitlang/async/fs`
+  // and `moonbitlang/core/async/fs`; `@fs.remove` only handles files.
+  // Using `remove` here silently fails and leaves the directory behind,
+  // which then makes the next run's `mkdir` fail with "already exists".
   @fs.rmdir(path) catch {
     _ => ()
   }
@@ -497,9 +584,7 @@ async test "component: dispatch_op write_label auto-creates Label@X/ and round-t
   let label_path = match write_reply {
     { "label_path": String(s), .. } => s
     _ =>
-      fail(
-        "write_label reply missing label_path: " + write_reply.stringify(),
-      )
+      fail("write_label reply missing label_path: " + write_reply.stringify())
   }
   assert_eq(label_path, root + "/Label@CARS/1800003_0.json")
   // The bytes count must match the UTF-8 length of the content.
@@ -549,7 +634,7 @@ async test "component: dispatch_op write_label raises 'cannot create label direc
     e => fail("test setup: mkdir root failed: " + e.to_string())
   }
   let blocker = root + "/Label@BLOCKED"
-  @fs.write_file(blocker, b"not a dir", create_mode=@fs.CreateOrTruncate) catch {
+  @fs.write_binary(blocker, b"not a dir", create_mode=@fs.CreateOrTruncate) catch {
     e => fail("test setup: write_file blocker failed: " + e.to_string())
   }
   // image_path_to_label_path(".../Image@BLOCKED/...") → ".../Label@BLOCKED/..."
@@ -569,9 +654,7 @@ async test "component: dispatch_op write_label raises 'cannot create label direc
   } catch {
     e => {
       let msg = e.to_string()
-      assert_true(
-        msg.contains("write_label: cannot create label directory"),
-      )
+      assert_true(msg.contains("write_label: cannot create label directory"))
       // The reported label_dir must be the one we tried to create, not
       // an empty string or the parent. Comparing against the absolute
       // blocker path locks the message to the exact directory that
@@ -580,6 +663,169 @@ async test "component: dispatch_op write_label raises 'cannot create label direc
     }
   }
   rm_rf(root)
+}
+
+// ---------------------------------------------------------------------------
+// Component: scan_classes over a Video@X / Label@X dataset
+//
+// The class sidebar is built from `scan_classes`. For a video dataset
+// the scan has to read the sibling `Label@<name>` folder — that is
+// where `write_video_label` puts the per-frame annotation sets. When
+// the label-dir derivation did not know the `Video@` prefix, the scan
+// read the *video* folder instead: no label documents there, so the
+// reply was the built-in seed list with every count at 0 and the
+// video's own classes never reached the UI.
+//
+// This test drives the op the frontend actually calls, over a real
+// `Video@demo` / `Label@demo` tree on disk.
+// ---------------------------------------------------------------------------
+
+///|
+async test "component: scan_classes finds the classes of a Video@X dataset" {
+  let root = "_build/scan_classes_video_test"
+  rm_rf(root)
+  let video_dir = root + "/Video@demo"
+  let label_dir = root + "/Label@demo"
+  @fs.mkdir(video_dir, recursive=true) catch {
+    e => fail("test setup: mkdir video_dir failed: " + e.to_string())
+  }
+  @fs.mkdir(label_dir, recursive=true) catch {
+    e => fail("test setup: mkdir label_dir failed: " + e.to_string())
+  }
+  // The label document of a video: the classes live inside a per-frame
+  // set, which is the shape `write_video_label` produces.
+  @fs.write_text(
+    label_dir + "/clip_001.json",
+    "{\"img_name\":\"clip_001.mp4\",\"infos\":[],\"bindings\":[]," +
+    "\"frame_labels\":[{\"frames\":[12],\"infos\":[" +
+    "{\"id\":\"obj_a\",\"shape\":\"rect\",\"type\":\"widget\",\"points\":[[0,0],[10,10]]}," +
+    "{\"id\":\"obj_b\",\"shape\":\"keypoint\",\"type\":\"gadget\",\"points\":[[5,5]]}" +
+    "],\"bindings\":[]}]}",
+    create_mode=@fs.CreateOrTruncate,
+  ) catch {
+    e => fail("test setup: write label failed: " + e.to_string())
+  }
+  // The scan runs on the *folder* the user picked — the video folder.
+  let reply = @labeler.dispatch_op("scan_classes", { "image_path": video_dir }) catch {
+    e => fail("scan_classes raised: " + e.to_string())
+  }
+  // The reported folder must be the label folder, not the video folder.
+  // This is asserted first, so a failure names the folder that was
+  // scanned instead of only the missing class.
+  let (reported_dir, classes) = match reply {
+    { "label_dir": String(s), "classes": Array(arr), .. } => (s, arr)
+    _ => fail("scan_classes reply shape wrong: " + reply.stringify())
+  }
+  assert_eq(reported_dir, label_dir)
+  // Both classes of the per-frame set must be counted, and counted
+  // once each.
+  assert_eq(class_count_of(classes, "widget"), 1)
+  assert_eq(class_count_of(classes, "gadget"), 1)
+  // The same op, asked about the *video file* rather than its folder,
+  // must resolve to the same label folder.
+  let file_reply = @labeler.dispatch_op("scan_classes", {
+    "image_path": video_dir + "/clip_001.mp4",
+  }) catch {
+    e => fail("scan_classes raised: " + e.to_string())
+  }
+  let file_dir = match file_reply {
+    { "label_dir": String(s), .. } => s
+    _ => fail("scan_classes reply shape wrong: " + file_reply.stringify())
+  }
+  assert_eq(file_dir, label_dir)
+  rm_rf(root)
+}
+
+///|
+async test "component: scan_classes leaves no stray file in the working directory" {
+  // The class scan used to append to a hardcoded
+  // "C:\Windows\Temp\moonbit-labeler-scan-classes.log".
+  //
+  // On Windows that path is absolute, and writing there needs admin
+  // rights, so every write failed silently. On POSIX the very same
+  // string is RELATIVE, so the scan dropped a file whose name contains
+  // backslashes into the process's working directory instead -- and the
+  // ubuntu CI job runs this op through `moon test`, so every CI run
+  // littered the checkout.
+  //
+  // The scan has to leave the working directory exactly as it found it.
+  let root = "_build/scan_classes_no_litter_test"
+  rm_rf(root)
+  let video_dir = root + "/Video@demo"
+  let label_dir = root + "/Label@demo"
+  @fs.mkdir(video_dir, recursive=true) catch {
+    e => fail("test setup: mkdir video_dir failed: " + e.to_string())
+  }
+  @fs.mkdir(label_dir, recursive=true) catch {
+    e => fail("test setup: mkdir label_dir failed: " + e.to_string())
+  }
+  @fs.write_text(
+    label_dir + "/clip_001.json",
+    "{\"img_name\":\"clip_001.mp4\",\"infos\":[{\"id\":\"obj_a\",\"shape\":\"rect\"," +
+    "\"type\":\"widget\",\"points\":[[0,0],[10,10]]}],\"bindings\":[]}",
+    create_mode=@fs.CreateOrTruncate,
+  ) catch {
+    e => fail("test setup: write label failed: " + e.to_string())
+  }
+  let before = cwd_entry_names()
+  let reply = @labeler.dispatch_op("scan_classes", {
+    "image_path": root + "/Video@demo",
+  }) catch {
+    e => fail("scan_classes raised: " + e.to_string())
+  }
+  // The scan really ran, and really read the label folder -- otherwise
+  // the check below would pass on an op that did nothing.
+  let reported_dir = match reply {
+    { "label_dir": String(s), .. } => s
+    _ => fail("scan_classes reply shape wrong: " + reply.stringify())
+  }
+  assert_eq(reported_dir, label_dir)
+  let after = cwd_entry_names()
+  // The artifact the old code left behind, by name. This has to be an
+  // absolute check rather than a before/after diff: the sibling test
+  // above runs a scan of its own, so by the time this test starts, the
+  // stray file is ALREADY in the working directory and a diff would
+  // see nothing new.
+  for name in after {
+    assert_false(
+      name.contains("scan-classes"),
+      msg="scan_classes left a debug log in the working directory: " + name,
+    )
+  }
+  // And the scan itself must not write anything into the working
+  // directory: every entry that is there afterwards was there before.
+  for name in after {
+    assert_true(
+      before.contains(name),
+      msg="scan_classes left a file behind in the working directory: " + name,
+    )
+  }
+  rm_rf(root)
+}
+
+///|
+/// The names in the process's working directory. `.` is resolved against
+/// it, so this behaves the same on Windows and on POSIX.
+async fn cwd_entry_names() -> Array[String] {
+  @fs.readdir(".", include_hidden=false, sort=false) catch {
+    e => fail("cannot list the working directory: " + e.to_string())
+  }
+}
+
+///|
+/// The count the class scan reports for one class name, or -1 when the
+/// class is not in the list at all.
+fn class_count_of(classes : Array[Json], name : String) -> Int32 {
+  for entry in classes {
+    match entry {
+      { "name": String(n), "count": Number(c, ..), .. } =>
+        if n == name {
+          return c.to_int()
+        }
+      _ => ()
+    }
+  }
+  -1
 }
 
 // ---------------------------------------------------------------------------
@@ -616,27 +862,27 @@ async test "component: dispatch_op write_label raises 'cannot create label direc
 /// for 32-bit alignment.
 fn sample_bmp_bytes() -> Bytes {
   // [file header 14][DIB header 40][pixels 16]
-  let raw : Array[Int] = [
-    0x42, 0x4D,                          //  0  "BM"
-    0x46, 0x00, 0x00, 0x00,              //  2  file size = 70
-    0x00, 0x00, 0x00, 0x00,              //  6  reserved
-    0x36, 0x00, 0x00, 0x00,              // 10  pixel offset = 54
-    0x28, 0x00, 0x00, 0x00,              // 14  DIB header size = 40
-    0x02, 0x00, 0x00, 0x00,              // 18  width = 2
-    0x02, 0x00, 0x00, 0x00,              // 22  height = 2
-    0x01, 0x00,                          // 26  planes = 1
-    0x20, 0x00,                          // 28  bits per pixel = 32
-    0x00, 0x00, 0x00, 0x00,              // 30  compression = BI_RGB
-    0x10, 0x00, 0x00, 0x00,              // 34  image size = 16
-    0x00, 0x00, 0x00, 0x00,              // 38  x ppm
-    0x00, 0x00, 0x00, 0x00,              // 42  y ppm
-    0x00, 0x00, 0x00, 0x00,              // 46  colors used
-    0x00, 0x00, 0x00, 0x00,              // 50  important colors
+  let raw : Array[Int32] = [
+    0x42, 0x4D, //  0  "BM"
+     0x46, 0x00, 0x00, 0x00, //  2  file size = 70
+     0x00, 0x00, 0x00, 0x00, //  6  reserved
+     0x36, 0x00, 0x00, 0x00, // 10  pixel offset = 54
+     0x28, 0x00, 0x00, 0x00, // 14  DIB header size = 40
+     0x02, 0x00, 0x00, 0x00, // 18  width = 2
+     0x02, 0x00, 0x00, 0x00, // 22  height = 2
+     0x01, 0x00, // 26  planes = 1
+     0x20, 0x00, // 28  bits per pixel = 32
+     0x00, 0x00, 0x00, 0x00, // 30  compression = BI_RGB
+     0x10, 0x00, 0x00, 0x00, // 34  image size = 16
+     0x00, 0x00, 0x00, 0x00, // 38  x ppm
+     0x00, 0x00, 0x00, 0x00, // 42  y ppm
+     0x00, 0x00, 0x00, 0x00, // 46  colors used
+     0x00, 0x00, 0x00, 0x00, // 50  important colors
     // pixel data, bottom row then top row, BGRA per pixel
-    0xFF, 0x00, 0x00, 0xFF,              // 54  (0,0) bottom-left  blue
-    0x00, 0xFF, 0xFF, 0xFF,              // 58  (1,0) bottom-right yellow
-    0x00, 0x00, 0xFF, 0xFF,              // 62  (0,1) top-left    red
-    0x00, 0xFF, 0x00, 0xFF,              // 66  (1,1) top-right   green
+     0xFF, 0x00, 0x00, 0xFF, // 54  (0,0) bottom-left  blue
+     0x00, 0xFF, 0xFF, 0xFF, // 58  (1,0) bottom-right yellow
+     0x00, 0x00, 0xFF, 0xFF, // 62  (0,1) top-left    red
+     0x00, 0xFF, 0x00, 0xFF, // 66  (1,1) top-right   green
   ]
   bytes_from(raw)
 }
@@ -655,7 +901,7 @@ fn sample_bmp_bytes() -> Bytes {
 fn b64_decode(s : String) -> Bytes {
   // Map every base64 alphabet char to its 6-bit value, sentinel -1
   // for anything else (including padding).
-  let idx = fn(c : Char) -> Int {
+  let idx = fn(c : Char) -> Int32 {
     let n = c.to_int()
     if n >= 65 && n <= 90 {
       n - 65
@@ -680,13 +926,13 @@ fn b64_decode(s : String) -> Bytes {
     }
   }
   let extra = chars.length() % 4
-  let mut out_len = (chars.length() / 4) * 3
+  let mut out_len = chars.length() / 4 * 3
   if extra == 2 {
     out_len = out_len + 1
   } else if extra == 3 {
     out_len = out_len + 2
   }
-  let out : Array[Int] = Array::make(out_len, 0)
+  let out : Array[Int32] = Array::make(out_len, 0)
   let mut bi = 0
   let mut i = 0
   while i + 4 <= chars.length() {
@@ -732,7 +978,7 @@ async test "component: e2e — list_images + read_image + write_label + read_lab
   // Drop the real BMP on disk.
   let bmp_path = image_dir + "/sample.bmp"
   let bmp_bytes = sample_bmp_bytes()
-  @fs.write_file(bmp_path, bmp_bytes, create_mode=@fs.CreateOrTruncate) catch {
+  @fs.write_binary(bmp_path, bmp_bytes, create_mode=@fs.CreateOrTruncate) catch {
     e => fail("test setup: write_file bmp failed: " + e.to_string())
   }
   // --- 1. list_images discovers the file ---
@@ -745,7 +991,10 @@ async test "component: e2e — list_images + read_image + write_label + read_lab
   }
   let names = match list_reply {
     { "images": Array(arr), .. } => arr
-    _ => fail("list_images reply missing 'images' array: " + list_reply.stringify())
+    _ =>
+      fail(
+        "list_images reply missing 'images' array: " + list_reply.stringify(),
+      )
   }
   assert_eq(names.length(), 1)
   // list_images returns an array of { name, path, ext } objects, not
@@ -790,12 +1039,8 @@ async test "component: e2e — list_images + read_image + write_label + read_lab
     }
   }
   // --- 3. write_label lands the JSON in Label@e2e/sample.json ---
-  let label_content =
-    "{\"img_name\":\"sample.bmp\",\"width\":2,\"height\":2,\"infos\":[{\"id\":\"r1\",\"shape\":\"rect\",\"points\":[[0,0],[1,1]],\"class\":\"target\"}]}"
-  let write_req : Json = {
-    "image_path": bmp_path,
-    "content": label_content,
-  }
+  let label_content = "{\"img_name\":\"sample.bmp\",\"width\":2,\"height\":2,\"infos\":[{\"id\":\"r1\",\"shape\":\"rect\",\"points\":[[0,0],[1,1]],\"class\":\"target\"}]}"
+  let write_req : Json = { "image_path": bmp_path, "content": label_content }
   let write_reply = @labeler.dispatch_op("write_label", write_req) catch {
     e => fail("write_label raised: " + e.to_string())
   }
@@ -815,21 +1060,19 @@ async test "component: e2e — list_images + read_image + write_label + read_lab
     e => fail("read_label raised: " + e.to_string())
   }
   let (got_content, got_label_path) = match read_label_reply {
-    { "content": String(s), "found": True, "label_path": String(lp), .. } => (s, lp)
+    { "content": String(s), "found": True, "label_path": String(lp), .. } =>
+      (s, lp)
     { "found": False, .. } =>
       fail("read_label returned found=false right after write_label")
-    _ =>
-      fail(
-        "read_label reply shape wrong: " + read_label_reply.stringify(),
-      )
+    _ => fail("read_label reply shape wrong: " + read_label_reply.stringify())
   }
   assert_eq(got_label_path, label_path)
   assert_eq(got_content, label_content)
   // --- 5. The label file must actually exist on disk and match. ---
-  let on_disk = @fs.read_file(label_path) catch {
+  let on_disk = @fs.read_binary(label_path) catch {
     e => fail("read_file label on disk failed: " + e.to_string())
   }
-  assert_eq(on_disk.text(), label_content)
+  assert_eq(@utf8.decode(on_disk), label_content)
   // --- 6. Auto-save semantics: a second write_label with new content
   //         must overwrite the first write in place (CreateOrTruncate
   //         semantics) — no orphan files, no appended bytes. ---
@@ -840,10 +1083,10 @@ async test "component: e2e — list_images + read_image + write_label + read_lab
   }) catch {
     e => fail("second write_label raised: " + e.to_string())
   }
-  let on_disk_v2 = @fs.read_file(label_path) catch {
+  let on_disk_v2 = @fs.read_binary(label_path) catch {
     e => fail("read_file label on disk v2 failed: " + e.to_string())
   }
-  let on_disk_v2_text = on_disk_v2.text()
+  let on_disk_v2_text = @utf8.decode(on_disk_v2)
   assert_eq(on_disk_v2_text, label_v2)
   assert_eq(on_disk_v2_text.length(), label_v2.length())
   let dir_entries = @fs.readdir(root + "/Label@e2e") catch {
@@ -873,23 +1116,31 @@ async test "component: read_image_dims parses BMP, PNG, and JPEG headers" {
   }
   // BMP: 2x2 from the existing sample_bmp_bytes helper.
   let bmp_path = root + "/sample.bmp"
-  @fs.write_file(bmp_path, sample_bmp_bytes(), create_mode=@fs.CreateOrTruncate) catch {
+  @fs.write_binary(
+    bmp_path,
+    sample_bmp_bytes(),
+    create_mode=@fs.CreateOrTruncate,
+  ) catch {
     e => fail("test setup: write bmp failed: " + e.to_string())
   }
   let (bw, bh) = @labeler.read_image_dims(bmp_path)
   assert_eq(bw, 2)
   assert_eq(bh, 2)
   // PNG: 1x1 single-pixel IHDR.
-  let png_bytes : Array[Int] = [
+  let png_bytes : Array[Int32] = [
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // signature
-    0x00, 0x00, 0x00, 0x0D, // IHDR length = 13
-    0x49, 0x48, 0x44, 0x52, // "IHDR"
-    0x00, 0x00, 0x00, 0x01, // width = 1
-    0x00, 0x00, 0x00, 0x01, // height = 1
-    0x08, 0x06, 0x00, 0x00, 0x00, // 8-bit RGBA, no interlace
+     0x00, 0x00, 0x00, 0x0D, // IHDR length = 13
+     0x49, 0x48, 0x44, 0x52, // "IHDR"
+     0x00, 0x00, 0x00, 0x01, // width = 1
+     0x00, 0x00, 0x00, 0x01, // height = 1
+     0x08, 0x06, 0x00, 0x00, 0x00, // 8-bit RGBA, no interlace
   ]
   let png_path = root + "/pixel.png"
-  @fs.write_file(png_path, bytes_from(png_bytes), create_mode=@fs.CreateOrTruncate) catch {
+  @fs.write_binary(
+    png_path,
+    bytes_from(png_bytes),
+    create_mode=@fs.CreateOrTruncate,
+  ) catch {
     e => fail("test setup: write png failed: " + e.to_string())
   }
   let (pw, ph) = @labeler.read_image_dims(png_path)

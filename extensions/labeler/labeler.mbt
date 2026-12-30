@@ -15,39 +15,44 @@
 
 ///|
 /// Request to list images in a directory. Empty `extensions` = default set.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ListImagesRequest {
   path : String
   extensions : Array[String]?
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// One image entry returned by `list_images`.
+#derive(ToJson, Eq, Debug)
 pub struct ImageEntry {
   name : String
   path : String
   ext : String
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ListImagesReply {
   folder : String
   images : Array[ImageEntry]
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request to read an image as base64 (used as a `data:` URL fallback
 /// when the webview cannot load `file://` URLs).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ReadImageRequest {
   path : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ReadImageReply {
   path : String
   /// base64-encoded file bytes (no `data:` prefix)
   base64 : String
   mime : String
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request a low-resolution thumbnail for sidebar / list previews.
@@ -57,40 +62,45 @@ pub struct ReadImageReply {
 /// This is the workhorse behind `image.thumb` — the small output
 /// keeps the bytecode cost down (the old path shipped full-res JPGs
 /// at ~250KB each, which 2580 thumbs = ~6.5MB of data to deserialize).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ReadThumbRequest {
   path : String
   /// Longest-side pixel cap. 64-256 is the sensible range. Default 128.
-  max_edge : Int?
+  max_edge : Int32?
   /// JPEG quality 1-31 (lower is better). Default 5 (slightly worse
   /// than the main image path). Ignored for PNG source.
-  quality : Int?
-} derive(FromJson, ToJson, Eq, Debug)
+  quality : Int32?
+}
 
 ///|
 /// Request to read a text file (JSON label files).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ReadTextRequest {
   path : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ReadTextReply {
   path : String
   content : String
   found : Bool
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request to write a text file (JSON label files).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct WriteTextRequest {
   path : String
   content : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct WriteTextReply {
   path : String
-  bytes : Int
-} derive(ToJson, Eq, Debug)
+  bytes : Int32
+}
 
 ///|
 /// Request to read the label JSON for an image. The label path is
@@ -98,32 +108,36 @@ pub struct WriteTextReply {
 ///   `Image@X/<basename>.jpg` -> `Label@X/<basename>.json`
 /// If the folder layout does not match the `Image@<name>` / `Label@<name>`
 /// convention, the sibling-label fallback is used.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ReadLabelRequest {
   image_path : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ReadLabelReply {
   image_path : String
   label_path : String
   content : String
   found : Bool
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request to write the label JSON for an image. The label path is
 /// resolved the same way as in `read_label`.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct WriteLabelRequest {
   image_path : String
   content : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct WriteLabelReply {
   image_path : String
   label_path : String
-  bytes : Int
-} derive(ToJson, Eq, Debug)
+  bytes : Int32
+}
 
 ///|
 /// Parse a label JSON text and return a normalized, modern-schema JSON
@@ -137,10 +151,11 @@ pub struct WriteLabelReply {
 /// Request shape for `ext:labeler/parse_label`. Mirrors the JS call
 /// in `label.js::parseLabel` — `fallback_img_name` is used when the
 /// incoming JSON omits `img_name` (e.g. a brand-new empty label).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ParseLabelRequest {
   text : String
   fallback_img_name : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// Reply shape for `parse_label`. The bridge wraps this in
@@ -159,19 +174,21 @@ pub struct ParseLabelRequest {
 /// diagnostic. Routing the error through a reply field instead
 /// works around that bridge limitation without forking the IPC
 /// library.
+#derive(ToJson, Eq, Debug)
 pub struct ParseLabelReply {
   label_text : String
   err : String
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request shape for `ext:labeler/serialize_label`. The frontend
 /// `JSON.stringify`s the in-memory label, hands the text here, and
 /// gets the round-tripped, modern-schema text back so the on-disk
 /// JSON always has `id` / `shape` / integer pixel coords.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct SerializeLabelRequest {
   label_text : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// Reply shape for `serialize_label`.
@@ -180,10 +197,11 @@ pub struct SerializeLabelRequest {
 /// the error inside the reply (rather than `raise`ing) so the CEF
 /// bridge can surface the detail in `reply.err` to the frontend.
 /// See the matching note on `ParseLabelReply` for why this matters.
+#derive(ToJson, Eq, Debug)
 pub struct SerializeLabelReply {
   text : String
   err : String
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// IPC handler for `ext:labeler/parse_label`. Returns the
@@ -194,9 +212,9 @@ pub struct SerializeLabelReply {
 fn op_parse_label(req : ParseLabelRequest) -> ParseLabelReply {
   try {
     let (text, err) = parse_label_text(req.text, req.fallback_img_name)
-    { label_text: text, err }
+    { label_text: text, err, }
   } catch {
-    e => { label_text: "", err: e.to_string() }
+    e => { label_text: "", err: e.to_string(), }
   }
 }
 
@@ -209,9 +227,9 @@ fn op_parse_label(req : ParseLabelRequest) -> ParseLabelReply {
 fn op_serialize_label(req : SerializeLabelRequest) -> SerializeLabelReply {
   try {
     let (text, err) = serialize_label_text(req.label_text)
-    { text, err }
+    { text, err, }
   } catch {
-    e => { text: "", err: e.to_string() }
+    e => { text: "", err: e.to_string(), }
   }
 }
 
@@ -239,50 +257,56 @@ let fallback_classes : Array[String] = [
 ///|
 /// Request to enumerate all distinct class names used in the label files
 /// under the sibling `Label@<name>` directory.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ScanClassesRequest {
   image_path : String?
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// One class with its frequency. `color` is an optional `#RRGGBB`
 /// string; empty when the source has no color (e.g. JSON files or a
 /// label-folder scan that can't recover one).
+#derive(ToJson, Eq, Debug)
 pub struct ClassInfo {
   name : String
-  count : Int
+  count : Int32
   color : String
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Reply containing the label directory that was scanned and the
 /// distinct classes (sorted by count desc).
+#derive(ToJson, Eq, Debug)
 pub struct ScanClassesReply {
   label_dir : String
   classes : Array[ClassInfo]
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request to write the user's curated class list to `<image_folder>/classes.json`.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct SaveClassesRequest {
   image_path : String
   classes : Array[String]
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// Result of `save_classes`. `path` is the absolute path of the written
 /// file (may be empty if the destination couldn't be determined).
+#derive(ToJson, Eq, Debug)
 pub struct SaveClassesReply {
   path : String
-  written : Int
-} derive(ToJson, Eq, Debug)
+  written : Int32
+}
 
 ///|
 /// Request to read the user-curated class list. If no `classes.json` is
 /// present, the backend falls back to scanning the sibling `Label@<rest>`
 /// folder (the same path as `scan_classes`).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct LoadClassesRequest {
   image_path : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// Result of `load_classes`. `path` is the file that was read (or "" if
@@ -290,102 +314,126 @@ pub struct LoadClassesRequest {
 /// carries the merged class list; `from_curated` is `true` when the
 /// curated file was the source, `false` when the result came from a
 /// label-folder scan.
+#derive(ToJson, Eq, Debug)
 pub struct LoadClassesReply {
   path : String
   classes : Array[ClassInfo]
   from_curated : Bool
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request to read a class list from an arbitrary file path (typically
 /// picked via the frontend's `<input type="file">` element).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct LoadClassesFromFileRequest {
   path : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// Request to enumerate video files. `Video@<name>/*.mp4` is the
 /// conventional folder layout. Sibling-folder fallback applies.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ListVideosRequest {
   path : String
   extensions : Array[String]?
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 /// One video entry returned by `list_videos`. The frontend decides
 /// when (and whether) to call `read_video_info` to populate metadata.
+#derive(ToJson, Eq, Debug)
 pub struct VideoEntry {
   name : String
   path : String
   ext : String
-  size_bytes : Int
-} derive(ToJson, Eq, Debug)
+  size_bytes : Int32
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ListVideosReply {
   folder : String
   videos : Array[VideoEntry]
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Request metadata for a single video. Implemented via `ffprobe -v error
 /// -print_format json -show_streams -show_format <path>` and a small
 /// string parser. The reply fields are best-effort: missing / unparseable
 /// values surface as `0` / `""`.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ReadVideoInfoRequest {
   path : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ReadVideoInfoReply {
   path : String
   /// Duration in milliseconds.
-  duration_ms : Int
+  duration_ms : Int32
   /// Effective frames per second (best of r_frame_rate / avg_frame_rate).
   fps : Double
   /// Total frame count. Computed as round(fps * duration_seconds), with
   /// a min of 1 to keep timelines usable.
-  frame_count : Int
-  width : Int
-  height : Int
+  frame_count : Int32
+  width : Int32
+  height : Int32
   /// Codec fourcc as a string (e.g. "h264"). Empty if unknown.
   codec : String
   /// True when ffprobe finished cleanly and a video stream was found.
   ok : Bool
-} derive(ToJson, Eq, Debug)
+  /// Machine-readable failure reason, empty on success. One of
+  /// `tool_not_found`, `tool_failed`, `bad_request`.
+  error : String
+  /// Human-readable detail about the failure. Empty on success.
+  message : String
+}
 
 ///|
 /// Request a single frame as a base64-encoded JPEG. Internally invokes
 /// `ffmpeg -ss <sec> -i <path> -frames:v 1 -q:v 3 -y <tmp>`. The reply
 /// is intentionally narrow: the same shape as `read_image` so the
 /// frontend can re-use the data: URL fallback path.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ReadVideoFrameRequest {
   path : String
-  frame : Int
+  frame : Int32
   /// Optional override JPEG quality (1-31, lower is better). Defaults to 3.
-  quality : Int?
-} derive(FromJson, ToJson, Eq, Debug)
+  quality : Int32?
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ReadVideoFrameReply {
   path : String
-  frame : Int
+  frame : Int32
   base64 : String
   mime : String
-  width : Int
-  height : Int
+  width : Int32
+  height : Int32
+  /// True when the frame was extracted. The op does **not** raise on a
+  /// missing or broken ffmpeg: it reports the failure here so the
+  /// frontend can show an actionable message instead of a generic
+  /// "something went wrong".
   ok : Bool
-} derive(ToJson, Eq, Debug)
+  /// Machine-readable failure reason, empty on success. One of
+  /// `tool_not_found`, `tool_failed`, `bad_request`.
+  error : String
+  /// Human-readable detail about the failure. Empty on success.
+  message : String
+}
 
 ///|
 /// One annotation with a normalised `(shape, type, points)` triple.
 /// Coordinates are image pixels (XY order). Used by the VOC/YOLO
 /// exporters.
+#derive(ToJson, Eq, Debug)
 pub struct ExportAnn {
   shape : String
   type_ : String
   points : Array[(Double, Double)]
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Result of `export_voc_folder` / `export_yolo_folder`. The
@@ -393,12 +441,13 @@ pub struct ExportAnn {
 /// were written into `classes.txt` (YOLO) or into `<name>` elements
 /// (VOC). The order matches `load_classes` so it stays stable across
 /// export calls.
+#derive(ToJson, Eq, Debug)
 pub struct ExportReply {
   dest_folder : String
-  exported_count : Int
-  skipped_count : Int
+  exported_count : Int32
+  skipped_count : Int32
   classes : Array[String]
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Make sure the directory exists; falls back to PowerShell if the
@@ -434,6 +483,38 @@ async fn ensure_dir(path : String) -> Unit {
   @fs.mkdir(path, recursive=true)
 }
 
+///|
+/// Decode one line of the `--stdio` JSON-RPC wire format.
+///
+/// The headless bridge reads raw bytes off stdin, and the conversion
+/// back to text has exactly one correct answer: `@utf8.decode`.
+/// `Bytes::to_string()` must NOT be used — it renders the *debug*
+/// literal (`b"{\x22id\x22:1}"`), so every request would fail to parse
+/// with a misleading "Invalid character 'b' at line 1, column 0".
+///
+/// Returns `None` for input that is not valid UTF-8, which the bridge
+/// treats as an unusable line.
+///
+/// A leading UTF-8 BOM is stripped — and so is a *stack* of them.
+/// Windows PowerShell 5.1 encodes strings piped into a native executable
+/// with `$OutputEncoding`, which is a `System.Text.UTF8Encoding` that
+/// emits the `EF BB BF` preamble; on top of that, `Get-Content
+/// -Encoding UTF8` can hand back a string that already starts with
+/// U+FEFF. The first request line therefore arrives with two BOMs in
+/// front and would otherwise be rejected with "Invalid character
+/// '﻿' at line 1, column 0". Every other line is unaffected,
+/// which makes the failure look like a dropped request rather than an
+/// encoding problem.
+///
+/// This lives in the backend rather than in `app/` because the `app`
+/// package is an executable: it links the Proton/CEF runtime, so it is
+/// excluded from the CI test scope (the ubuntu job has no CEF SDK).
+/// A helper here is covered by the `extensions/labeler` suite instead.
+pub fn decode_stdio_line(bytes : Bytes) -> String? {
+  let text = @utf8.decode(bytes) catch { _ => return None }
+  Some(strip_bom(text))
+}
+
 ///| --- string helpers ---
 
 ///|
@@ -441,7 +522,7 @@ fn lower(s : String) -> String {
   let buf = StringBuilder()
   for c in s {
     if c >= 'A' && c <= 'Z' {
-      buf.write_char(Int::unsafe_to_char(c.to_int() + 32))
+      buf.write_char(Int32::unsafe_to_char(c.to_int() + 32))
     } else {
       buf.write_char(c)
     }
@@ -455,7 +536,7 @@ fn upper(s : String) -> String {
   let buf = StringBuilder()
   for c in s {
     if c >= 'a' && c <= 'z' {
-      buf.write_char(Int::unsafe_to_char(c.to_int() - 32))
+      buf.write_char(Int32::unsafe_to_char(c.to_int() - 32))
     } else {
       buf.write_char(c)
     }
@@ -516,11 +597,30 @@ fn ext_of(name : String) -> String {
 }
 
 ///|
+/// Join a folder and a name with exactly one separator.
+///
+/// The separator follows the style the folder already uses -- the same
+/// rule the label-path helpers apply (`image_path_to_label_path`,
+/// `video_path_to_label_path`, `derive_label_dir_from_media_dir`): a
+/// backslash in the folder means a Windows path, anything else means a
+/// POSIX path. A folder that already ends with a separator gets none
+/// added.
+///
+/// This used to hardcode "\\". That is right on Windows and wrong
+/// everywhere else: on Linux the joined name became a single filename
+/// with a backslash in it, so every op that reads a file by a joined
+/// path found nothing. The class scan of a dataset showed it first --
+/// `scan_classes` read `<label dir>\<name>.json`, missed every file,
+/// and silently answered with the built-in seed list. The same hole
+/// sat under `list_images`, `list_videos`, `load_classes` and the
+/// batch exporters.
 fn join_path(folder : String, name : String) -> String {
   if folder.has_suffix("/") || folder.has_suffix("\\") {
     folder + name
-  } else {
+  } else if folder.contains("\\") {
     folder + "\\" + name
+  } else {
+    folder + "/" + name
   }
 }
 
@@ -635,10 +735,10 @@ async fn op_list_images(req : ListImagesRequest) -> ListImagesReply {
 ///|
 #warnings("-unused_value")
 async fn op_read_image(req : ReadImageRequest) -> ReadImageReply {
-  let data = @fs.read_file(req.path) catch {
+  let data = @fs.read_binary(req.path) catch {
     err => fail("read_image failed: " + err.to_string())
   }
-  let bytes = data.binary()
+  let bytes = data
   { path: req.path, base64: base64_encode(bytes), mime: mime_for(req.path), }
 }
 
@@ -660,7 +760,7 @@ async fn op_read_thumb(req : ReadThumbRequest) -> ReadImageReply {
     _ => 128
   }
   // Read the source as bytes; let buildliming auto-detect the format.
-  let data = @fs.read_file(req.path) catch {
+  let data = @fs.read_binary(req.path) catch {
     err => {
       // Surface as empty reply so the frontend's loadThumbFallback
       // can fall back to read_image (full-res file:// URL).
@@ -668,7 +768,7 @@ async fn op_read_thumb(req : ReadThumbRequest) -> ReadImageReply {
       return { path: req.path, base64: "", mime: "image/bmp", }
     }
   }
-  let raw = data.binary()
+  let raw = data
   let img = decode_for(req.path, raw) catch {
     _ => return { path: req.path, base64: "", mime: "image/bmp", }
   }
@@ -733,17 +833,18 @@ async fn op_read_thumb(req : ReadThumbRequest) -> ReadImageReply {
 /// reply. The returned `base64` is a BMP re-encoded from the RGBA
 /// buffer (buildliming/image doesn't ship a PNG encoder, so we go
 /// BMP — 24-bit when fully opaque, 32-bit otherwise).
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct DecodeImageRequest {
   path : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 #warnings("-unused_value")
 async fn op_decode_image(req : DecodeImageRequest) -> ReadImageReply {
-  let data = @fs.read_file(req.path) catch {
+  let data = @fs.read_binary(req.path) catch {
     err => fail("decode_image read failed: " + err.to_string())
   }
-  let raw = data.binary()
+  let raw = data
   let img = decode_for(req.path, raw) catch {
     err => fail("decode_image decode failed: " + err.to_string())
   }
@@ -762,14 +863,15 @@ async fn op_decode_image(req : DecodeImageRequest) -> ReadImageReply {
 /// `data:` URL. Internally uses buildliming/image's resize with
 /// bilinear interpolation by default, which is cheap (no ffmpeg
 /// subprocess) and gives visually fine output at thumbnail sizes.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ResizeImageRequest {
   path : String
-  max_edge : Int?
+  max_edge : Int32?
   /// "Nearest" | "Bilinear" | "Bicubic". Defaults to Bilinear.
   /// (Bicubic falls back to bilinear — buildliming has no bicubic
   /// kernel, and the visual difference is invisible at our sizes.)
   resize_method : String?
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 #warnings("-unused_value")
@@ -778,10 +880,10 @@ async fn op_resize_image(req : ResizeImageRequest) -> ReadImageReply {
     Some(v) if v >= 16 && v <= 4096 => v
     _ => 256
   }
-  let raw = @fs.read_file(req.path) catch {
+  let raw = @fs.read_binary(req.path) catch {
     err => fail("resize_image read failed: " + err.to_string())
   }
-  let bytes = raw.binary()
+  let bytes = raw
   let img = decode_for(req.path, bytes) catch {
     err => fail("resize_image decode failed: " + err.to_string())
   }
@@ -828,14 +930,14 @@ async fn op_read_text(req : ReadTextRequest) -> ReadTextReply {
   if !@fs.exists(req.path) {
     return { path: req.path, content: "", found: false, }
   }
-  let data = @fs.read_file(req.path) catch {
+  let data = @fs.read_binary(req.path) catch {
     _ => return { path: req.path, content: "", found: false, }
   }
-  let text = data.text() catch {
+  let text = @utf8.decode(data) catch {
     err =>
       return {
         path: req.path,
-        content: "decode error: " + err.to_string(),
+        content: "decode error: " + @debug.to_string(err),
         found: true,
       }
   }
@@ -850,7 +952,7 @@ async fn op_write_text(req : WriteTextRequest) -> WriteTextReply {
   // and a long-since-fixed async-fs path bug; the current async fs
   // handles UTF-8 String writes correctly even for paths containing
   // `@`, so the indirection is no longer needed.)
-  @fs.write_file(req.path, req.content, create_mode=@fs.CreateOrTruncate) catch {
+  @fs.write_text(req.path, req.content, create_mode=@fs.CreateOrTruncate) catch {
     err => fail("write_text failed: " + err.to_string())
   }
   { path: req.path, bytes: req.content.length(), }
@@ -858,7 +960,7 @@ async fn op_write_text(req : WriteTextRequest) -> WriteTextReply {
 
 ///|
 /// Returns the last index of `c` in `s`, or `-1` if not found.
-fn last_index_of(s : String, c : Char) -> Int {
+fn last_index_of(s : String, c : Char) -> Int32 {
   let mut result = -1
   let mut i = 0
   for ch in s {
@@ -897,54 +999,88 @@ fn split_stem_ext(basename : String) -> (String, String) {
 }
 
 ///|
-/// Resolve the label directory for the `scan_classes` op.
-/// Pure: given an image directory, return the label directory to scan
-/// for `.json` label files. The two conventions:
+/// Resolve the label directory of a media directory.
 ///
-///   `Image@<rest>/...`     →  `<parent>/Label@<rest>/`     (sibling dir)
-///   `anything_else/...`    →  `anything_else/`            (in-folder)
+/// Pure: given a directory that holds images or videos, return the
+/// directory to scan for `.json` label files. The two conventions:
 ///
-/// The in-folder branch is the explicit fallback for photo directories
-/// that don't follow the dataset-style `Image@<name>` / `Label@<name>`
-/// pairing — the labeler writes `<basename>.json` next to the image
-/// (see `image_path_to_label_path`), so the export must read from the
+///   `Image@<rest>/` or `Video@<rest>/`  →  `<parent>/Label@<rest>/`
+///   `anything_else/`                   →  `anything_else/`
+///
+/// A video dataset follows the *same* pairing as an image dataset:
+/// `video_path_to_label_path` writes `<stem>.json` into the sibling
+/// `Label@<rest>/`. So the class scan has to look there too. When the
+/// `Video@` prefix was not understood, a video dataset resolved to its
+/// own media folder — a folder that holds no label documents at all.
+/// The class sidebar then fell back to the built-in seed list, the
+/// video's own classes never appeared, and every count stayed at 0.
+///
+/// The in-folder branch is the explicit fallback for directories that
+/// don't follow the dataset-style `Image@<name>` / `Label@<name>`
+/// pairing — the labeler writes `<basename>.json` next to the media
+/// (see `image_path_to_label_path`), so the scan must read from the
 /// same folder.
 ///
-/// Exposed as `pub fn` so the blackbox suite can lock both branches
+/// Exposed as `pub fn` so the blackbox suite can lock every branch
 /// without any filesystem setup. The async FS wrapper
-/// `derive_label_dir_for_scan` is the only entry point the export ops
-/// call; this pure helper is the actual contract.
-pub fn derive_label_dir_from_image_dir(image_dir : String) -> String {
-  let (parent, leaf) = split_dir_name(image_dir)
-  if leaf.has_prefix("Image@") && leaf.length() > 6 {
-    let rest = leaf[6:].to_owned()
-    let sep = if image_dir.contains("\\") { "\\" } else { "/" }
-    if parent == "" {
-      "Label@" + rest
-    } else {
-      parent + sep + "Label@" + rest
-    }
+/// `derive_label_dir_for_scan` is the only entry point the scan and
+/// export ops call; this pure helper is the actual contract.
+pub fn derive_label_dir_from_media_dir(media_dir : String) -> String {
+  let (parent, leaf) = split_dir_name(media_dir)
+  // Both dataset prefixes map to the same label folder — only the
+  // prefix that tells the two media kinds apart differs. A bare
+  // `Image@` / `Video@` (empty `<rest>`) is not a dataset folder, so
+  // it falls through to the in-folder branch.
+  let rest = if leaf.has_prefix("Image@") && leaf.length() > 6 {
+    Some(leaf[6:].to_owned())
+  } else if leaf.has_prefix("Video@") && leaf.length() > 6 {
+    Some(leaf[6:].to_owned())
   } else {
-    // In-folder: labels live next to the image dir itself. This
-    // branch is what was broken in the old `derive_label_dir_for_scan`
-    // — when the export ops passed a dir path, the old code fell
-    // through to `image_path_to_label_path` which re-interpreted the
-    // directory as a file and returned the **parent** of the image
-    // dir as the label dir. The export then silently found no
-    // labels and reported `exported_count: 0`.
-    image_dir
+    None
+  }
+  match rest {
+    Some(r) => {
+      let sep = if media_dir.contains("\\") { "\\" } else { "/" }
+      if parent == "" {
+        "Label@" + r
+      } else {
+        parent + sep + "Label@" + r
+      }
+    }
+    None =>
+      // In-folder: labels live next to the media dir itself. This
+      // branch is what was broken in the old `derive_label_dir_for_scan`
+      // — when the export ops passed a dir path, the old code fell
+      // through to `image_path_to_label_path` which re-interpreted the
+      // directory as a file and returned the **parent** of the image
+      // dir as the label dir. The export then silently found no
+      // labels and reported `exported_count: 0`.
+      media_dir
   }
 }
 
-/// Accepts either a directory path (`D:/x/Image@Foo`) or a file path
-/// (`D:/x/Image@Foo/1800003_0.jpg`). Returns the sibling `Label@Foo`
+///|
+/// The image-side name of `derive_label_dir_from_media_dir`.
+///
+/// Kept because the module is published: renaming a `pub fn` would
+/// break every consumer of `riantr/moonbit_labeler`. It handles the
+/// `Video@` prefix as well — both media kinds follow the same folder
+/// pairing.
+pub fn derive_label_dir_from_image_dir(image_dir : String) -> String {
+  derive_label_dir_from_media_dir(image_dir)
+}
+
+///|
+/// Accepts either a directory path (`D:/x/Image@Foo`, `D:/x/Video@Foo`)
+/// or a file path (`D:/x/Image@Foo/1800003_0.jpg`,
+/// `D:/x/Video@Foo/clip_001.mp4`). Returns the sibling `Label@Foo`
 /// directory, or the in-folder path if the dir doesn't follow the
-/// `Image@<rest>` convention, or "" if neither an image dir nor a
-/// containing file path can be located.
+/// `Image@<rest>` / `Video@<rest>` convention, or "" if neither a
+/// media dir nor a containing file path can be located.
 async fn derive_label_dir_for_scan(p : String) -> String {
   // Case 1: p is an existing directory.
   if @fs.exists(p) && @fs.kind(p) == @fs.Directory {
-    return derive_label_dir_from_image_dir(p)
+    return derive_label_dir_from_media_dir(p)
   }
   // Case 2: p is (or claims to be) a file path — resolve to its
   // parent dir, then run the same pure derivation.
@@ -953,7 +1089,7 @@ async fn derive_label_dir_for_scan(p : String) -> String {
     return ""
   }
   if @fs.exists(parent) && @fs.kind(parent) == @fs.Directory {
-    return derive_label_dir_from_image_dir(parent)
+    return derive_label_dir_from_media_dir(parent)
   }
   ""
 }
@@ -1055,12 +1191,20 @@ pub fn video_path_to_label_path(video_path : String) -> String {
 }
 
 ///|
-#warnings("-unused_value")
-async fn op_read_label(req : ReadLabelRequest) -> ReadLabelReply {
-  // Detect whether the request refers to a video or an image. We use the
-  // directory-leaf prefix as a strong signal but fall back to extension
-  // sniffing so that ad-hoc paths still work.
-  let (dir, basename) = split_dir_name(req.image_path)
+/// Resolve the on-disk label document path of an image *or* a video.
+///
+/// The two conventions are identical apart from the folder prefix:
+/// `Image@X/<name>.ext` and `Video@X/<name>.ext` both map to
+/// `Label@X/<name>.json`, and anything else keeps its label next to the
+/// file.
+///
+/// The video-vs-image decision looks at the directory leaf first
+/// (`Video@…`) and falls back to the file extension, so an ad-hoc path
+/// still resolves. Promoted to `pub fn` because several ops need the
+/// same answer and the class-revision op needs it for the *folder* it
+/// sweeps as well.
+pub fn label_path_for(path : String) -> String {
+  let (dir, basename) = split_dir_name(path)
   let (_, dir_leaf) = split_dir_name(dir)
   let is_video = dir_leaf.has_prefix("Video@") ||
     lower(basename).has_suffix(".mp4") ||
@@ -1069,11 +1213,17 @@ async fn op_read_label(req : ReadLabelRequest) -> ReadLabelReply {
     lower(basename).has_suffix(".avi") ||
     lower(basename).has_suffix(".webm") ||
     lower(basename).has_suffix(".m4v")
-  let label_path = if is_video {
-    video_path_to_label_path(req.image_path)
+  if is_video {
+    video_path_to_label_path(path)
   } else {
-    image_path_to_label_path(req.image_path)
+    image_path_to_label_path(path)
   }
+}
+
+///|
+#warnings("-unused_value")
+async fn op_read_label(req : ReadLabelRequest) -> ReadLabelReply {
+  let label_path = label_path_for(req.image_path)
   if !@fs.exists(label_path) {
     return {
       image_path: req.image_path,
@@ -1082,7 +1232,7 @@ async fn op_read_label(req : ReadLabelRequest) -> ReadLabelReply {
       found: false,
     }
   }
-  let data = @fs.read_file(label_path) catch {
+  let data = @fs.read_binary(label_path) catch {
     _ =>
       return {
         image_path: req.image_path,
@@ -1091,12 +1241,12 @@ async fn op_read_label(req : ReadLabelRequest) -> ReadLabelReply {
         found: false,
       }
   }
-  let content = data.text() catch {
+  let content = @utf8.decode(data) catch {
     err =>
       return {
         image_path: req.image_path,
         label_path,
-        content: "decode error: " + err.to_string(),
+        content: "decode error: " + @debug.to_string(err),
         found: true,
       }
   }
@@ -1106,20 +1256,7 @@ async fn op_read_label(req : ReadLabelRequest) -> ReadLabelReply {
 ///|
 #warnings("-unused_value")
 async fn op_write_label(req : WriteLabelRequest) -> WriteLabelReply {
-  let (dir, basename) = split_dir_name(req.image_path)
-  let (_, dir_leaf) = split_dir_name(dir)
-  let is_video = dir_leaf.has_prefix("Video@") ||
-    lower(basename).has_suffix(".mp4") ||
-    lower(basename).has_suffix(".mov") ||
-    lower(basename).has_suffix(".mkv") ||
-    lower(basename).has_suffix(".avi") ||
-    lower(basename).has_suffix(".webm") ||
-    lower(basename).has_suffix(".m4v")
-  let label_path = if is_video {
-    video_path_to_label_path(req.image_path)
-  } else {
-    image_path_to_label_path(req.image_path)
-  }
+  let label_path = label_path_for(req.image_path)
   let (label_dir, _) = split_dir_name(label_path)
   if label_dir != "" {
     ensure_dir(label_dir) catch {
@@ -1136,7 +1273,7 @@ async fn op_write_label(req : WriteLabelRequest) -> WriteLabelReply {
   // moon 0.4.43+ handles paths with `@` correctly, and the String ->
   // UTF-8 -> Bytes conversion preserves `"` and `\` without escape
   // round-trips.
-  @fs.write_file(label_path, req.content, create_mode=@fs.CreateOrTruncate) catch {
+  @fs.write_text(label_path, req.content, create_mode=@fs.CreateOrTruncate) catch {
     err => fail("write_label failed: " + err.to_string())
   }
   { image_path: req.image_path, label_path, bytes: req.content.length(), }
@@ -1151,33 +1288,13 @@ async fn op_write_label(req : WriteLabelRequest) -> WriteLabelReply {
 async fn op_scan_classes(req : ScanClassesRequest) -> ScanClassesReply {
   // image_path can be either a directory (e.g. `D:/x/Image@Foo`) or a file
   // (e.g. `D:/x/Image@Foo/1800003_0.jpg`). Handle both: if it's a directory
-  // whose name starts with `Image@`, swap it for the sibling `Label@<rest>`.
+  // whose name starts with `Image@` or `Video@`, swap it for the sibling
+  // `Label@<rest>`.
   let label_dir = match req.image_path {
     Some(p) if p.length() > 0 => derive_label_dir_for_scan(p)
     _ => ""
   }
-  let dbg = "C:\\Windows\\Temp\\moonbit-labeler-scan-classes.log"
-  // Initialize log file. TruncateExisting is the default but we want to make
-  // sure the file exists for subsequent appends.
-  @fs.write_file(dbg, "", create_mode=@fs.CreateOrTruncate) catch {
-    _ => ()
-  }
-  async fn log(s : String) {
-    @fs.write_file(dbg, s + "\n", append=true, create_mode=@fs.OpenOrCreate) catch {
-      _ => ()
-    }
-  }
-  log("=== scan_classes start ===")
-  log(
-    "req.image_path=" +
-    (match req.image_path {
-      Some(p) => p
-      None => "<none>"
-    }),
-  )
-  log("derived label_dir='" + label_dir + "'")
   if label_dir == "" || !@fs.exists(label_dir) {
-    log("label_dir empty or missing -> fallback")
     let classes : Array[ClassInfo] = []
     for c in fallback_classes {
       classes.push({ name: c, count: 0, color: "", })
@@ -1185,35 +1302,19 @@ async fn op_scan_classes(req : ScanClassesRequest) -> ScanClassesReply {
     return { label_dir, classes, }
   }
   let names = @fs.readdir(label_dir, include_hidden=false, sort=false) catch {
-    err => {
-      log("readdir failed: " + err.to_string())
-      []
-    }
+    _ => []
   }
-  log("readdir returned " + names.length().to_string() + " entries")
   let items : Array[(String, String)] = []
   for name in names {
     if !lower(name).has_suffix(".json") {
       continue
     }
     let full = join_path(label_dir, name)
-    let data = @fs.read_file(full) catch {
-      err => {
-        log("read_file failed for " + name + ": " + err.to_string())
-        continue
-      }
-    }
-    let text = data.text() catch {
-      err => {
-        log("decode failed for " + name + ": " + err.to_string())
-        continue
-      }
-    }
+    let data = @fs.read_binary(full) catch { _ => continue }
+    let text = @utf8.decode(data) catch { _ => continue }
     items.push((full, text))
   }
   let entries = aggregate_label_entries(items)
-  log("distinct classes found: " + entries.length().to_string())
-  log("returning " + entries.length().to_string() + " entries")
   { label_dir, classes: entries, }
 }
 
@@ -1223,7 +1324,7 @@ async fn op_scan_classes(req : ScanClassesRequest) -> ScanClassesReply {
 /// share the aggregation logic here and let callers handle the async
 /// filesystem read.
 fn aggregate_label_entries(items : Array[(String, String)]) -> Array[ClassInfo] {
-  let counts : Map[String, Int] = Map([])
+  let counts : Map[String, Int32] = Map([])
   for pair in items {
     let (_, text) = pair
     let cleaned = if text.length() > 0 && text[0] == '\u{FEFF}' {
@@ -1260,10 +1361,32 @@ async fn op_save_classes(req : SaveClassesRequest) -> SaveClassesReply {
   }
   // Build JSON. We escape a few characters minimally: class names are
   // alphanumeric + underscore, but be safe in case users type " or \.
+  let dest = join_path(image_dir, "classes.json")
+  // Direct MoonBit @fs.write_file, UTF-8 encoded. The previous
+  // PowerShell + base64 path was a workaround for a long-fixed
+  // async-fs path bug (paths containing `@`) and a PS 5.1 quoting
+  // bug. The current async fs handles both correctly.
+  @fs.write_text(
+    dest,
+    render_curated_classes(req.classes),
+    create_mode=@fs.CreateOrTruncate,
+  ) catch {
+    err => fail("save_classes write failed: " + err.to_string())
+  }
+  { path: dest, written: req.classes.length(), }
+}
+
+///|
+/// Render a class list in the curated-file format: a JSON object with
+/// a single `classes` array, one name per line.
+///
+/// Shared by `op_save_classes` and the class-revision op, so a curated
+/// file the rename touches keeps the exact shape `save_classes` writes.
+fn render_curated_classes(names : Array[String]) -> String {
   let buf = StringBuilder()
   buf.write_string("{\n  \"classes\": [\n")
   let mut first = true
-  for c in req.classes {
+  for c in names {
     if !first {
       buf.write_string(",\n")
     }
@@ -1278,15 +1401,7 @@ async fn op_save_classes(req : SaveClassesRequest) -> SaveClassesReply {
     buf.write_string("\"")
   }
   buf.write_string("\n  ]\n}\n")
-  let dest = join_path(image_dir, "classes.json")
-  // Direct MoonBit @fs.write_file, UTF-8 encoded. The previous
-  // PowerShell + base64 path was a workaround for a long-fixed
-  // async-fs path bug (paths containing `@`) and a PS 5.1 quoting
-  // bug. The current async fs handles both correctly.
-  @fs.write_file(dest, buf.to_string(), create_mode=@fs.CreateOrTruncate) catch {
-    err => fail("save_classes write failed: " + err.to_string())
-  }
-  { path: dest, written: req.classes.length(), }
+  buf.to_string()
 }
 
 ///|
@@ -1303,11 +1418,11 @@ async fn op_load_classes(req : LoadClassesRequest) -> LoadClassesReply {
   // (1) curated file
   let curated = join_path(image_dir, "classes.json")
   if @fs.exists(curated) {
-    let raw = @fs.read_file(curated) catch {
+    let raw = @fs.read_binary(curated) catch {
       err =>
         fail("load_classes: read " + curated + " failed: " + err.to_string())
     }
-    let text = raw.text() catch { _ => "" }
+    let text = @utf8.decode(raw) catch { _ => "" }
     let parsed = parse_curated_classes(text)
     let entries : Array[ClassInfo] = []
     for p in parsed {
@@ -1328,8 +1443,8 @@ async fn op_load_classes(req : LoadClassesRequest) -> LoadClassesReply {
         continue
       }
       let full = join_path(label_dir, name)
-      let data = @fs.read_file(full) catch { _ => continue }
-      let text = data.text() catch { _ => continue }
+      let data = @fs.read_binary(full) catch { _ => continue }
+      let text = @utf8.decode(data) catch { _ => continue }
       items.push((full, text))
     }
     let entries = aggregate_label_entries(items)
@@ -1360,13 +1475,13 @@ async fn op_load_classes_from_file(
   if !@fs.exists(path) {
     fail("load_classes_from_file: file not found: " + path)
   }
-  let raw = @fs.read_file(path) catch {
+  let raw = @fs.read_binary(path) catch {
     err =>
       fail(
         "load_classes_from_file: read " + path + " failed: " + err.to_string(),
       )
   }
-  let text = raw.text() catch { _ => "" }
+  let text = @utf8.decode(raw) catch { _ => "" }
   let parsed = parse_curated_classes(text)
   let entries : Array[ClassInfo] = []
   for p in parsed {
@@ -1384,7 +1499,7 @@ type CuratedClass = (String, String) // (name, color)
 
 ///|
 /// UTF-8 BOM (U+FEFF) as a Char literal.
-let bom_char : Char = Int::unsafe_to_char(0xFEFF)
+let bom_char : Char = Int32::unsafe_to_char(0xFEFF)
 
 ///|
 /// Extract class names from a curated file. Two formats supported:
@@ -1402,7 +1517,7 @@ let bom_char : Char = Int::unsafe_to_char(0xFEFF)
 fn parse_curated_classes(text : String) -> Array[CuratedClass] {
   // Strip BOM if present
   let trimmed_text = if text.length() > 0 &&
-    Int::unsafe_to_char(text[0].to_int()) == bom_char {
+    Int32::unsafe_to_char(text[0].to_int()) == bom_char {
     text[1:].to_owned()
   } else {
     text
@@ -1412,7 +1527,7 @@ fn parse_curated_classes(text : String) -> Array[CuratedClass] {
   let mut first_char : Char = ' '
   let mut probe = 0
   while probe < n {
-    let c = Int::unsafe_to_char(trimmed_text[probe].to_int())
+    let c = Int32::unsafe_to_char(trimmed_text[probe].to_int())
     if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
       probe = probe + 1
       continue
@@ -1433,7 +1548,7 @@ fn parse_curated_json(text : String) -> Array[CuratedClass] {
   let out : Array[CuratedClass] = []
   let needle = "\"classes\""
   let n = text.length()
-  let mut start : Int = -1
+  let mut start : Int32 = -1
   let mut i = 0
   while i + needle.length() <= n {
     if text[i:i + needle.length()] == needle {
@@ -1461,7 +1576,7 @@ fn parse_curated_json(text : String) -> Array[CuratedClass] {
     let ch = text[j]
     if in_str {
       if escape {
-        buf.write_char(Int::unsafe_to_char(ch.to_int()))
+        buf.write_char(Int32::unsafe_to_char(ch.to_int()))
         escape = false
       } else if ch == '\\' {
         escape = true
@@ -1470,7 +1585,7 @@ fn parse_curated_json(text : String) -> Array[CuratedClass] {
         out.push((buf.to_string(), ""))
         buf.reset()
       } else {
-        buf.write_char(Int::unsafe_to_char(ch.to_int()))
+        buf.write_char(Int32::unsafe_to_char(ch.to_int()))
       }
     } else if ch == '"' {
       in_str = true
@@ -1540,7 +1655,7 @@ fn parse_curated_txt(text : String) -> Array[CuratedClass] {
 /// Substring `text[s:e]` rendered as an owned String (no UTF-8 boundary
 /// checks — caller is expected to slice on ASCII boundaries, e.g. on
 /// `|` delimiters or line endings).
-fn slice_trim(text : String, s : Int, e : Int) -> String {
+fn slice_trim(text : String, s : Int32, e : Int32) -> String {
   let mut a = s
   let mut b = e
   while a < b && (text[a] == ' ' || text[a] == '\t') {
@@ -1552,7 +1667,7 @@ fn slice_trim(text : String, s : Int, e : Int) -> String {
   let buf = StringBuilder()
   let mut k = a
   while k < b {
-    buf.write_char(Int::unsafe_to_char(text[k].to_int()))
+    buf.write_char(Int32::unsafe_to_char(text[k].to_int()))
     k = k + 1
   }
   buf.to_string()
@@ -1586,8 +1701,8 @@ fn normalize_color(s : String) -> String {
 ///|
 /// Returns a count map of class-name -> frequency inside the given
 /// (already BOM-stripped) label JSON text.
-fn collect_classes_from_text(text : String) -> Map[String, Int] {
-  let counts : Map[String, Int] = Map([])
+fn collect_classes_from_text(text : String) -> Map[String, Int32] {
+  let counts : Map[String, Int32] = Map([])
   // Simple scan: find every `"type":"..."` occurrence. Avoids a full JSON
   // parse for speed — the on-disk schema is small.
   let needle = "\"type\""
@@ -1629,22 +1744,6 @@ fn collect_classes_from_text(text : String) -> Map[String, Int] {
 ///| --- video ops (ffmpeg / ffprobe) ---
 
 ///|
-/// Resolve a unique temp JPEG path under `%TEMP%/moonbit-labeler-frames/`.
-async fn video_frame_tmp_path() -> String {
-  let dir = "C:\\Windows\\Temp\\moonbit-labeler-frames"
-  // Best-effort: create the directory if it doesn't exist. Errors are
-  // ignored — `ffmpeg -y` will fail loudly if the path is unusable, and
-  // we surface that in `ok: false`.
-  if !(@fs.exists(dir) catch { _ => false }) {
-    @fs.mkdir(dir, recursive=true) catch {
-      _ => ()
-    }
-  }
-  let stamp = next_tmp_stamp().to_string()
-  dir + "\\frame-" + stamp + ".jpg"
-}
-
-///|
 #warnings("-unused_value")
 async fn op_list_videos(req : ListVideosRequest) -> ListVideosReply {
   let exts = match req.extensions {
@@ -1659,8 +1758,8 @@ async fn op_list_videos(req : ListVideosRequest) -> ListVideosReply {
     }
     let full = join_path(req.path, name)
     // size is best-effort; missing files just report 0.
-    let data = @fs.read_file(full) catch { _ => continue }
-    let bytes = data.binary()
+    let data = @fs.read_binary(full) catch { _ => continue }
+    let bytes = data
     videos.push({
       name,
       path: full,
@@ -1674,67 +1773,15 @@ async fn op_list_videos(req : ListVideosRequest) -> ListVideosReply {
 ///|
 /// Run ffprobe on a single video and parse a subset of the JSON output.
 /// We only need: container duration, first video stream width/height/codec,
-/// and a sensible fps. Any parsing error is reported as `ok: false` with
-/// empty/zero fields, which the UI can detect and fall back to defaults.
+/// and a sensible fps.
+///
+/// The op never raises for a missing or broken ffprobe: it reports
+/// `ok: false` plus a machine-readable `error` code, so the frontend can
+/// tell "ffmpeg is not installed" apart from "this file is not a video".
 #warnings("-unused_value")
 async fn op_read_video_info(req : ReadVideoInfoRequest) -> ReadVideoInfoReply {
-  let dbg = "C:\\Windows\\Temp\\moonbit-labeler-video-info.log"
-  @fs.write_file(dbg, "", create_mode=@fs.CreateOrTruncate) catch {
-    _ => ()
-  }
-  async fn log(s : String) {
-    @fs.write_file(dbg, s + "\n", append=true, create_mode=@fs.OpenOrCreate) catch {
-      _ => ()
-    }
-  }
-  log("=== read_video_info start ===")
-  log("path=" + req.path)
-  let (exit_code, stdout_data) = @process.collect_stdout("ffprobe.exe", [
-    "-v",
-    "error",
-    "-print_format",
-    "json",
-    "-show_streams",
-    "-show_format",
-    req.path,
-  ]) catch {
-    err => {
-      log("ffprobe spawn failed: " + err.to_string())
-      return {
-        path: req.path,
-        duration_ms: 0,
-        fps: 0.0,
-        frame_count: 0,
-        width: 0,
-        height: 0,
-        codec: "",
-        ok: false,
-      }
-    }
-  }
-  let stdout = stdout_data.text() catch {
-    err => {
-      log("ffprobe stdout decode failed: " + err.to_string())
-      return {
-        path: req.path,
-        duration_ms: 0,
-        fps: 0.0,
-        frame_count: 0,
-        width: 0,
-        height: 0,
-        codec: "",
-        ok: false,
-      }
-    }
-  }
-  log(
-    "ffprobe exit_code=" +
-    exit_code.to_string() +
-    " stdout_len=" +
-    stdout.length().to_string(),
-  )
-  if exit_code != 0 {
-    return {
+  let fail_with = fn(error : String, message : String) -> ReadVideoInfoReply {
+    {
       path: req.path,
       duration_ms: 0,
       fps: 0.0,
@@ -1743,7 +1790,48 @@ async fn op_read_video_info(req : ReadVideoInfoRequest) -> ReadVideoInfoReply {
       height: 0,
       codec: "",
       ok: false,
+      error,
+      message,
     }
+  }
+  let ffprobe_path = match find_media_tool("ffprobe") {
+    Some(p) => p
+    None =>
+      return fail_with("tool_not_found", media_tool_missing_message("ffprobe"))
+  }
+  let ffprobe = @process.run(
+    ffprobe_path,
+    [
+      "-v",
+      "error",
+      "-print_format",
+      "json",
+      "-show_streams",
+      "-show_format",
+      req.path,
+    ],
+    stdout=@process.Collect,
+  ) catch {
+    err =>
+      return fail_with(
+        "tool_failed",
+        "could not run " + ffprobe_path + ": " + err.to_string(),
+      )
+  }
+  let exit_code = ffprobe.exit_code
+  let stdout_data = ffprobe.stdout_binary()
+  let stdout = @utf8.decode(stdout_data) catch {
+    err =>
+      return fail_with(
+        "tool_failed",
+        "ffprobe output could not be decoded: " + @debug.to_string(err),
+      )
+  }
+  if exit_code != 0 {
+    return fail_with(
+      "tool_failed",
+      "ffprobe exited with code " + exit_code.to_string() + " for " + req.path,
+    )
   }
   // Parse width / height / fps from the first video stream.
   let (vw, vh, vfps, vcodec) = parse_first_video_stream(stdout)
@@ -1764,20 +1852,6 @@ async fn op_read_video_info(req : ReadVideoInfoRequest) -> ReadVideoInfoReply {
   } else {
     0
   }
-  log(
-    "parsed: w=" +
-    vw.to_string() +
-    " h=" +
-    vh.to_string() +
-    " fps=" +
-    vfps.to_string() +
-    " codec=" +
-    vcodec +
-    " duration_ms=" +
-    duration_ms.to_string() +
-    " frame_count=" +
-    frame_count.to_string(),
-  )
   {
     path: req.path,
     duration_ms,
@@ -1787,6 +1861,8 @@ async fn op_read_video_info(req : ReadVideoInfoRequest) -> ReadVideoInfoReply {
     height: vh,
     codec: vcodec,
     ok: true,
+    error: "",
+    message: "",
   }
 }
 
@@ -1795,7 +1871,7 @@ async fn op_read_video_info(req : ReadVideoInfoRequest) -> ReadVideoInfoReply {
 /// a lightweight scan: find the first "streams" array entry with
 /// `"codec_type":"video"`, then read the four fields we need. Numbers are
 /// integers except fps (rational parsed as double).
-fn parse_first_video_stream(json : String) -> (Int, Int, Double, String) {
+fn parse_first_video_stream(json : String) -> (Int32, Int32, Double, String) {
   let mut w = 0
   let mut h = 0
   let mut fps = 0.0
@@ -1842,7 +1918,7 @@ fn parse_first_video_stream(json : String) -> (Int, Int, Double, String) {
 /// quote of the key. Returns (ok, value). The implementation walks
 /// past the key + closing quote + colon + whitespace, then reads the
 /// next quoted string. We return the bare value (no surrounding quotes).
-fn read_string_value(json : String, key_open_idx : Int) -> (Bool, String) {
+fn read_string_value(json : String, key_open_idx : Int32) -> (Bool, String) {
   let n = json.length()
   // Skip past the key, the closing quote, optional whitespace, the
   // colon, and the optional whitespace before the value's quote.
@@ -1905,7 +1981,7 @@ fn parse_format_duration_seconds(json : String) -> Double {
 ///|
 /// Find `"needle"` (the quoted JSON key itself) starting from `from`,
 /// returning the index of the opening quote. Returns None if not found.
-fn find_key(s : String, from : Int, needle : String) -> Int? {
+fn find_key(s : String, from : Int32, needle : String) -> Int32? {
   let n = s.length()
   let needle_len = needle.length()
   let mut i = from
@@ -1975,7 +2051,7 @@ fn find_quoted_string_value(s : String, key : String) -> String? {
 
 ///|
 /// Find `"key": <number>` and parse it as Int.
-fn find_number_in(s : String, key : String) -> Int? {
+fn find_number_in(s : String, key : String) -> Int32? {
   let n = s.length()
   let key_len = key.length()
   let mut i = 0
@@ -2049,7 +2125,7 @@ fn find_fps_in(s : String, key : String) -> Double? {
 }
 
 ///|
-fn parse_int_range(s : String, start : Int, end : Int) -> Int {
+fn parse_int_range(s : String, start : Int32, end : Int32) -> Int32 {
   let mut result = 0
   let mut i = start
   while i < end {
@@ -2106,23 +2182,27 @@ fn parse_double_text(s : String) -> Double {
 /// the PowerShell call was the only remaining `DateTimeOffset` use. A
 /// monotonic counter is just as unique within a session and avoids
 /// the process spawn.
-let tmp_stamp_counter : @ref.Ref[Int] = @ref.new(0)
+let tmp_stamp_counter : @ref.Ref[Int32] = @ref.new(0)
 
 ///|
 /// Mint a fresh temp-file stamp. Pure-MoonBit, no PowerShell.
-fn next_tmp_stamp() -> Int {
+fn next_tmp_stamp() -> Int32 {
   tmp_stamp_counter.val = tmp_stamp_counter.val + 1
   tmp_stamp_counter.val
 }
 
 ///|
 /// Extract a single frame as a base64-encoded JPEG via ffmpeg.
+///
+/// Like `op_read_video_info`, this op never raises for a missing or
+/// broken ffmpeg: it reports `ok: false` with a machine-readable `error`
+/// code so the frontend can show something actionable.
 #warnings("-unused_value")
 async fn op_read_video_frame(
   req : ReadVideoFrameRequest,
 ) -> ReadVideoFrameReply {
-  if req.frame < 0 {
-    return {
+  let fail_with = fn(error : String, message : String) -> ReadVideoFrameReply {
+    {
       path: req.path,
       frame: req.frame,
       base64: "",
@@ -2130,7 +2210,17 @@ async fn op_read_video_frame(
       width: 0,
       height: 0,
       ok: false,
+      error,
+      message,
     }
+  }
+  if req.frame < 0 {
+    return fail_with("bad_request", "frame number must not be negative")
+  }
+  let ffmpeg_path = match find_media_tool("ffmpeg") {
+    Some(p) => p
+    None =>
+      return fail_with("tool_not_found", media_tool_missing_message("ffmpeg"))
   }
   // Probe fps / duration so we can convert frame -> seconds without
   // assuming a constant rate. For MVP we approximate fps=25 when probe
@@ -2139,51 +2229,58 @@ async fn op_read_video_frame(
   let info = op_read_video_info({ path: req.path, })
   let fps = if info.fps > 0.0 { info.fps } else { 25.0 }
   let sec = req.frame.to_double() / fps
-  let tmp = video_frame_tmp_path()
+  let tmp = video_frame_dir() + @path.sep.to_string() + next_video_frame_name()
   let q = match req.quality {
     Some(v) if v >= 1 && v <= 31 => v
     _ => 3
   }
-  let (code, _out) = @process.collect_stdout("ffmpeg.exe", [
-    "-loglevel",
-    "error",
-    "-ss",
-    format_double(sec),
-    "-i",
-    req.path,
-    "-frames:v",
-    "1",
-    "-q:v",
-    q.to_string(),
-    "-y",
-    tmp,
-  ]) catch {
-    err => fail("ffmpeg spawn failed: " + err.to_string())
+  let ffmpeg = @process.run(
+    ffmpeg_path,
+    [
+      "-loglevel",
+      "error",
+      "-ss",
+      format_double(sec),
+      "-i",
+      req.path,
+      "-frames:v",
+      "1",
+      "-q:v",
+      q.to_string(),
+      "-y",
+      tmp,
+    ],
+    stdout=@process.Collect,
+  ) catch {
+    err =>
+      return fail_with(
+        "tool_failed",
+        "could not run " + ffmpeg_path + ": " + err.to_string(),
+      )
   }
+  let code = ffmpeg.exit_code
   if code != 0 {
     // Best-effort cleanup.
     @fs.remove(tmp) catch {
       _ => ()
     }
-    return {
-      path: req.path,
-      frame: req.frame,
-      base64: "",
-      mime: "image/jpeg",
-      width: 0,
-      height: 0,
-      ok: false,
-    }
+    return fail_with(
+      "tool_failed",
+      "ffmpeg exited with code " + code.to_string() + " for " + req.path,
+    )
   }
-  let data = @fs.read_file(tmp) catch {
+  let data = @fs.read_binary(tmp) catch {
     err => {
       @fs.remove(tmp) catch {
         _ => ()
       }
-      fail("read_video_frame read failed: " + err.to_string())
+      return fail_with(
+        "tool_failed",
+        "could not read the extracted frame: " + err.to_string(),
+      )
     }
   }
-  let bytes = data.binary()
+  let bytes = data
   let base64 = base64_encode(bytes)
   @fs.remove(tmp) catch {
     _ => ()
@@ -2196,6 +2293,8 @@ async fn op_read_video_frame(
     width: info.width,
     height: info.height,
     ok: true,
+    error: "",
+    message: "",
   }
 }
 
@@ -2233,12 +2332,12 @@ fn format_double(x : Double) -> String {
 /// a real 2×2 BMP and asserts the round-trip. Every internal call
 /// site already had a path-relative (private) view of this function;
 /// the public alias doesn't change the call signature.
-pub async fn read_image_dims(path : String) -> (Int, Int) {
+pub async fn read_image_dims(path : String) -> (Int32, Int32) {
   if path == "" {
     return (0, 0)
   }
-  let data = @fs.read_file(path) catch { _ => return (0, 0) }
-  let bytes = data.binary()
+  let data = @fs.read_binary(path) catch { _ => return (0, 0) }
+  let bytes = data
   if bytes.length() < 24 {
     return (0, 0)
   }
@@ -2354,7 +2453,7 @@ pub async fn read_image_dims(path : String) -> (Int, Int) {
 ///|
 /// Global counter used to mint short unique ids when the on-disk
 /// annotation is missing one.
-let label_id_counter : @ref.Ref[Int] = @ref.new(0)
+let label_id_counter : @ref.Ref[Int32] = @ref.new(0)
 
 ///|
 /// Mint a short identifier with the given prefix (`obj`, `b`, ...).
@@ -2365,12 +2464,23 @@ fn gen_label_id(prefix : String) -> String {
 }
 
 ///|
-/// Strip a leading UTF-8 BOM (`U+FEFF`) if present.
+/// Strip every leading UTF-8 BOM (`U+FEFF`).
+///
+/// One BOM is the common case, but Windows pipelines can stack two:
+/// PowerShell 5.1's `Get-Content -Encoding UTF8` can return a string
+/// that already starts with U+FEFF, and the native-command pipe then
+/// prepends the `EF BB BF` preamble of `$OutputEncoding` on top of it.
+/// A JSON parser rejects the second one, so stripping only the first
+/// would still lose the request.
 fn strip_bom(s : String) -> String {
-  if s.length() > 0 && s[0] == '\u{feff}' {
-    String::unsafe_substring(s, start=1, end=s.length())
-  } else {
+  let mut i = 0
+  while i < s.length() && s[i] == '\u{feff}' {
+    i = i + 1
+  }
+  if i == 0 {
     s
+  } else {
+    String::unsafe_substring(s, start=i, end=s.length())
   }
 }
 
@@ -2388,7 +2498,7 @@ fn json_get_string(obj : Map[String, Json], key : String) -> String {
 ///|
 /// Pull an `Int` from a JSON value, accepting either a JSON number or
 /// a string of digits. Returns `None` when the value can't be parsed.
-fn json_get_int(j : Json) -> Int? {
+fn json_get_int(j : Json) -> Int32? {
   match j {
     Number(n, ..) => Some(n.to_int())
     String(s) =>
@@ -2463,31 +2573,14 @@ fn infer_shape_from_points(pts : Array[Array[Double]]) -> String {
 }
 
 ///|
-/// Build a normalized label JSON object from a raw parsed `Json` value.
-/// `fallback_img_name` is used when the raw object has no `img_name`.
-fn normalize_label_json(raw : Json, fallback_img_name : String) -> Json {
-  let members : Map[String, Json] = match raw {
-    Object(m) => m
-    _ => Map([])
-  }
-  let img_name = match members.get("img_name") {
-    Some(String(s)) => s
-    _ => fallback_img_name
-  }
-  let raw_infos : Array[Json] = match members.get("infos") {
-    Some(Array(a)) => a
-    _ => []
-  }
-  let raw_bindings : Array[Json] = match members.get("bindings") {
-    Some(Array(a)) => a
-    _ => []
-  }
-  let raw_frames : Array[Json] = match members.get("frames") {
-    Some(Array(a)) => a
-    _ => []
-  }
-  // First pass: normalize infos and collect their ids for binding
-  // validation in the second pass below.
+/// Normalize a list of annotation entries. Mints missing ids, infers a
+/// missing `shape` from the point count, defaults a missing `type`, and
+/// drops entries that carry no usable points. Returns the normalized
+/// entries plus the set of ids they define — the id set is what the
+/// binding pass validates against.
+fn normalize_info_entries(
+  raw_infos : Array[Json],
+) -> (Array[Json], Map[String, Bool]) {
   let info_ids : Map[String, Bool] = Map([])
   let infos_out : Array[Json] = []
   for entry in raw_infos {
@@ -2517,7 +2610,18 @@ fn normalize_label_json(raw : Json, fallback_img_name : String) -> Json {
       ),
     )
   }
-  // Second pass: bindings must reference real infos on both sides.
+  (infos_out, info_ids)
+}
+
+///|
+/// Normalize a list of binding entries. A binding is kept only when it
+/// names two distinct objects that both exist in `info_ids` — a binding
+/// whose endpoints live in a *different* annotation set is dangling and
+/// is dropped, which is what keeps per-frame sets self-consistent.
+fn normalize_binding_entries(
+  raw_bindings : Array[Json],
+  info_ids : Map[String, Bool],
+) -> Array[Json] {
   let bindings_out : Array[Json] = []
   for entry in raw_bindings {
     let obj : Map[String, Json] = match entry {
@@ -2547,10 +2651,15 @@ fn normalize_label_json(raw : Json, fallback_img_name : String) -> Json {
       ),
     )
   }
-  // Frames: accept numbers (modern) or comma-separated strings
-  // (legacy "1,2,3"). De-dup and sort ascending.
+  bindings_out
+}
+
+///|
+/// Normalize a list of frame numbers. Accepts numbers (modern) or
+/// comma-separated strings (legacy "1,2,3"). De-dups and sorts ascending.
+fn normalize_frame_list(raw_frames : Array[Json]) -> Array[Int32] {
   let frames_set : Map[String, Bool] = Map([])
-  let frames_acc : Array[Int] = []
+  let frames_acc : Array[Int32] = []
   for entry in raw_frames {
     match json_get_int(entry) {
       Some(n) =>
@@ -2565,9 +2674,87 @@ fn normalize_label_json(raw : Json, fallback_img_name : String) -> Json {
     }
   }
   frames_acc.sort()
-  let frames_out : Array[Json] = []
-  for n in frames_acc {
-    frames_out.push(Json::number(n.to_double()))
+  frames_acc
+}
+
+///|
+/// Render a normalized frame-number list as a JSON array.
+fn frames_to_json(frames : Array[Int32]) -> Array[Json] {
+  let out : Array[Json] = []
+  for n in frames {
+    out.push(Json::number(n.to_double()))
+  }
+  out
+}
+
+///|
+/// Build a normalized label JSON object from a raw parsed `Json` value.
+/// `fallback_img_name` is used when the raw object has no `img_name`.
+fn normalize_label_json(raw : Json, fallback_img_name : String) -> Json {
+  let members : Map[String, Json] = match raw {
+    Object(m) => m
+    _ => Map([])
+  }
+  let img_name = match members.get("img_name") {
+    Some(String(s)) => s
+    _ => fallback_img_name
+  }
+  let raw_infos : Array[Json] = match members.get("infos") {
+    Some(Array(a)) => a
+    _ => []
+  }
+  let raw_bindings : Array[Json] = match members.get("bindings") {
+    Some(Array(a)) => a
+    _ => []
+  }
+  let raw_frames : Array[Json] = match members.get("frames") {
+    Some(Array(a)) => a
+    _ => []
+  }
+  // First pass: normalize infos and collect their ids for binding
+  // validation in the second pass below.
+  let (infos_out, info_ids) = normalize_info_entries(raw_infos)
+  // Second pass: bindings must reference real infos on both sides.
+  let bindings_out = normalize_binding_entries(raw_bindings, info_ids)
+  let frames_out = frames_to_json(normalize_frame_list(raw_frames))
+  // Per-frame annotation sets. Each entry carries its own `infos` /
+  // `bindings`, so a frame's objects never leak into another frame's.
+  // The entries are normalized independently — a binding inside one set
+  // is validated against that set's infos only.
+  let raw_frame_labels : Array[Json] = match members.get("frame_labels") {
+    Some(Array(a)) => a
+    _ => []
+  }
+  let frame_labels_out : Array[Json] = []
+  for entry in raw_frame_labels {
+    let obj : Map[String, Json] = match entry {
+      Object(o) => o
+      _ => continue
+    }
+    let set_infos_raw : Array[Json] = match obj.get("infos") {
+      Some(Array(a)) => a
+      _ => []
+    }
+    let set_bindings_raw : Array[Json] = match obj.get("bindings") {
+      Some(Array(a)) => a
+      _ => []
+    }
+    let set_frames_raw : Array[Json] = match obj.get("frames") {
+      Some(Array(a)) => a
+      _ => []
+    }
+    let (set_infos, set_ids) = normalize_info_entries(set_infos_raw)
+    let set_bindings = normalize_binding_entries(set_bindings_raw, set_ids)
+    let set_frames = frames_to_json(normalize_frame_list(set_frames_raw))
+    frame_labels_out.push(
+      Json::object(
+        Map::from_array([
+          ("frames", Json::array(set_frames)),
+          ("infos", Json::array(set_infos)),
+          ("bindings", Json::array(set_bindings)),
+        ]),
+      ),
+    )
   }
   // Assemble the final object. `frames` is omitted entirely when empty
   // so image-mode label files stay byte-identical to pre-video saves.
@@ -2578,6 +2765,9 @@ fn normalize_label_json(raw : Json, fallback_img_name : String) -> Json {
   ])
   if frames_out.length() > 0 {
     out_members.set("frames", Json::array(frames_out))
+  }
+  if frame_labels_out.length() > 0 {
+    out_members.set("frame_labels", Json::array(frame_labels_out))
   }
   Json::object(out_members)
 }
@@ -2666,7 +2856,7 @@ pub fn serialize_label_text(text : String) -> (String, String) raise {
 /// offset `from`. Returns the index of the value's first byte (right
 /// after `:` and any whitespace) or `-1` if not found. Hand-rolled to
 /// stay consistent with the other light parsers in this file.
-fn find_value_after_key(s : String, from : Int, key : String) -> Int {
+fn find_value_after_key(s : String, from : Int32, key : String) -> Int32 {
   let n = s.length()
   let key_len = key.length()
   let mut i = from
@@ -2708,7 +2898,7 @@ fn find_value_after_key(s : String, from : Int, key : String) -> Int {
 /// `idx` past the closing quote. Supports `\"`, `\\`, `\/`, `\n`, `\r`,
 /// `\t`, `\b`, `\f`, `\uXXXX` — more than we need for label JSON but
 /// cheap to include.
-fn read_json_string(s : String, idx : Int) -> (String, Int)? {
+fn read_json_string(s : String, idx : Int32) -> (String, Int32)? {
   let n = s.length()
   if idx >= n || s[idx] != '"' {
     return None
@@ -2721,7 +2911,7 @@ fn read_json_string(s : String, idx : Int) -> (String, Int)? {
       if j + 1 >= n {
         return None
       }
-      let e = Int::unsafe_to_char(s[j + 1].to_int())
+      let e = Int32::unsafe_to_char(s[j + 1].to_int())
       if e == '"' {
         buf.write_char('"')
       } else if e == '\\' {
@@ -2751,7 +2941,7 @@ fn read_json_string(s : String, idx : Int) -> (String, Int)? {
     if c == '"' {
       return Some((buf.to_string(), j + 1))
     }
-    buf.write_char(Int::unsafe_to_char(c.to_int()))
+    buf.write_char(Int32::unsafe_to_char(c.to_int()))
     j = j + 1
   }
   None
@@ -2762,7 +2952,7 @@ fn read_json_string(s : String, idx : Int) -> (String, Int)? {
 /// (which must be `{`). Returns the parsed annotation and the index
 /// right after the closing `}`. Returns `None` if the entry is not
 /// a recognizable object — caller skips it.
-fn parse_one_info(s : String, idx : Int) -> (ExportAnn, Int)? {
+fn parse_one_info(s : String, idx : Int32) -> (ExportAnn, Int32)? {
   let n = s.length()
   if idx >= n || s[idx] != '{' {
     return None
@@ -2915,7 +3105,7 @@ fn parse_points_string(s : String) -> Array[(Double, Double)] {
 /// Parse `[[x,y],[x,y],...]` starting at the opening `[`. We balance
 /// brackets and skip string contents. Each inner `[...]` becomes one
 /// `(x, y)` point.
-fn parse_points_array(s : String, start : Int) -> Array[(Double, Double)] {
+fn parse_points_array(s : String, start : Int32) -> Array[(Double, Double)] {
   let out : Array[(Double, Double)] = []
   let n = s.length()
   if start >= n || s[start] != '[' {
@@ -3021,7 +3211,7 @@ fn parse_export_anns(text : String) -> Array[ExportAnn] {
   let out : Array[ExportAnn] = []
   // Strip UTF-8 BOM if present.
   let trimmed = if text.length() > 0 &&
-    Int::unsafe_to_char(text[0].to_int()) == bom_char {
+    Int32::unsafe_to_char(text[0].to_int()) == bom_char {
     text[1:].to_owned()
   } else {
     text
@@ -3118,7 +3308,7 @@ fn xml_escape(s : String) -> String {
 
 ///|
 /// Round a positive double to the nearest integer (half-up).
-fn round_half_up(x : Double) -> Int {
+fn round_half_up(x : Double) -> Int32 {
   let whole = x.to_int()
   let frac = x - whole.to_double()
   if frac >= 0.5 {
@@ -3137,8 +3327,8 @@ fn round_half_up(x : Double) -> Int {
 fn voc_xml_for(
   folder : String,
   filename : String,
-  width : Int,
-  height : Int,
+  width : Int32,
+  height : Int32,
   anns : Array[ExportAnn],
 ) -> String {
   let buf = StringBuilder()
@@ -3216,10 +3406,10 @@ fn voc_xml_for(
 /// normalised to `[0, 1]` against the image dimensions. Empty output
 /// when the image has no qualifying boxes (a YOLO convention).
 fn yolo_txt_for(
-  class_ids : Map[String, Int],
+  class_ids : Map[String, Int32],
   anns : Array[ExportAnn],
-  width : Int,
-  height : Int,
+  width : Int32,
+  height : Int32,
 ) -> String {
   if width <= 0 || height <= 0 {
     return ""
@@ -3279,7 +3469,7 @@ fn format_yolo_coord(x : Double) -> String {
 /// Combine an integer part and a 6-digit fractional part into a YOLO
 /// coordinate. The frac must already be in `[0, 999_999]`; we left-
 /// pad it to the requested width.
-fn pad_left_zeros(whole : String, frac : Int, width : Int) -> String {
+fn pad_left_zeros(whole : String, frac : Int32, width : Int32) -> String {
   let frac_str = frac.to_string()
   let n = width - frac_str.length()
   let mut padded = frac_str
@@ -3339,7 +3529,7 @@ fn dedup_push(classes_ordered : Array[String], value : String) -> Unit {
 /// Write a string to `path` via direct MoonBit `@fs.write_file` (UTF-8
 /// encoded). Returns `true` on success, `false` on any fs error.
 async fn write_text_or_log(path : String, content : String) -> Bool {
-  @fs.write_file(path, content, create_mode=@fs.CreateOrTruncate) catch {
+  @fs.write_text(path, content, create_mode=@fs.CreateOrTruncate) catch {
     _ => return false
   }
   true
@@ -3391,13 +3581,13 @@ async fn export_voc_internal(
       skipped = skipped + 1
       continue
     }
-    let data = @fs.read_file(label_path) catch {
+    let data = @fs.read_binary(label_path) catch {
       _ => {
         skipped = skipped + 1
         continue
       }
     }
-    let text = data.text() catch {
+    let text = @utf8.decode(data) catch {
       _ => {
         skipped = skipped + 1
         continue
@@ -3476,8 +3666,10 @@ async fn export_yolo_internal(
     if img == "" {
       continue
     }
-    let data = @fs.read_file(join_path(label_dir, name)) catch { _ => continue }
-    let text = data.text() catch { _ => continue }
+    let data = @fs.read_binary(join_path(label_dir, name)) catch {
+      _ => continue
+    }
+    let text = @utf8.decode(data) catch { _ => continue }
     let anns = parse_export_anns(text)
     if anns.length() == 0 {
       continue
@@ -3488,7 +3680,7 @@ async fn export_yolo_internal(
     pair_anns.push((stem, anns))
   }
   // Map class name -> id.
-  let class_ids : Map[String, Int] = Map([])
+  let class_ids : Map[String, Int32] = Map([])
   let mut i = 0
   while i < classes_ordered.length() {
     class_ids[classes_ordered[i]] = i
@@ -3558,10 +3750,11 @@ fn last_path_component(p : String) -> String {
 /// only used to resolve the image/label folder pair via the standard
 /// convention). `dest_folder` is the destination directory which is
 /// created if missing.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ExportVocRequest {
   image_path : String
   dest_folder : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 #warnings("-unused_value")
@@ -3587,10 +3780,11 @@ async fn op_export_voc_folder(req : ExportVocRequest) -> ExportReply {
 ///|
 /// Request to export a folder of labels as YOLO `.txt` files plus a
 /// global `classes.txt`. Same input conventions as `export_voc_folder`.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct ExportYoloRequest {
   image_path : String
   dest_folder : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
 #warnings("-unused_value")
@@ -3626,6 +3820,7 @@ async fn op_export_yolo_folder(req : ExportYoloRequest) -> ExportReply {
 ///
 /// `initial_dir` is optional; when set, the dialog opens at that
 /// directory. Pass `""` to start at the framework default.
+#derive(FromJson, ToJson, Eq, Debug)
 pub struct PickFolderRequest {
   initial_dir : String
   /// Dialog title (`$f.Description` on Windows). Empty string falls
@@ -3634,13 +3829,14 @@ pub struct PickFolderRequest {
   /// path used to open a "Select image folder" dialog when it
   /// actually wanted an output folder, which confused callers.
   description : String
-} derive(FromJson, ToJson, Eq, Debug)
+}
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct PickFolderReply {
   path : String
   cancelled : Bool
-} derive(ToJson, Eq, Debug)
+}
 
 ///|
 /// Open a native folder picker dialog and resolve to the absolute path
@@ -3700,7 +3896,11 @@ async fn op_pick_folder(
   // path / description, then substitute the placeholders.
   let initial = req.initial_dir
   let initial_escaped = initial.replace_all(old="'", new="''")
-  let desc = if req.description == "" { "Select folder" } else { req.description }
+  let desc = if req.description == "" {
+    "Select folder"
+  } else {
+    req.description
+  }
   let desc_escaped = desc.replace_all(old="'", new="''")
   let script = script.replace(old="__INITIAL_DIR__", new=initial_escaped)
   let script = script.replace(old="__DESCRIPTION__", new=desc_escaped)
@@ -3720,19 +3920,1009 @@ async fn op_pick_folder(
   // to log this to C:\Windows\Temp but that path was hard-coded for
   // a different machine, so the write would silently no-op on every
   // other host; the cancel-on-failure behaviour is what matters.)
-  let (code, out) = @process.collect_stdout("powershell.exe", args) catch {
+  let ps = @process.run("powershell.exe", args, stdout=@process.Collect) catch {
     _ => return { path: "", cancelled: true, }
   }
+  let code = ps.exit_code
   // PowerShell exits 0 on OK/Cancel, non-zero on hard error. Empty
   // stdout = user clicked Cancel; non-empty = picked path.
   if code != 0 {
     return { path: "", cancelled: true, }
   }
-  let raw = out.text() catch { _ => "" }
+  let raw = ps.stdout_text() catch { _ => "" }
   let chosen = raw.trim().to_owned()
   if chosen == "" {
     { path: "", cancelled: true, }
   } else {
     { path: chosen, cancelled: false, }
   }
+}
+
+// =====================================================================
+// Import pipeline — read Pascal VOC XML, YOLO TXT, or COCO instances
+// JSON from external annotation sources and emit normalized
+// `Label@<dataset>/<file_name>.json` files using the same
+// `normalize_label_json` path the live editor uses. Mirrors the
+// existing `export_voc_folder` / `export_yolo_folder` pipeline so
+// the round-trip stays consistent.
+// =====================================================================
+
+///|
+/// Request to import a folder of Pascal VOC `.xml` files. `src_dir` is
+/// the path of the Annotations/ directory (or any flat directory of
+/// `<stem>.xml` files). `dest_label_dir` is the destination directory
+/// (typically `Label@<dataset>`); created if missing. Each XML's
+/// `` element names the destination `<file_name>.json`.
+#derive(FromJson, ToJson, Eq, Debug)
+pub struct ImportVocRequest {
+  src_dir : String
+  dest_label_dir : String
+}
+
+///|
+/// Request to import a folder of YOLO `.txt` label files. `src_dir`
+/// must contain `classes.txt` and one `<stem>.txt` per labelled
+/// image. `image_dir` is the directory holding the actual image
+/// files (needed to read width/height for denormalising the 0..1
+/// bounding boxes). `dest_label_dir` is the destination.
+#derive(FromJson, ToJson, Eq, Debug)
+pub struct ImportYoloRequest {
+  src_dir : String
+  image_dir : String
+  dest_label_dir : String
+}
+
+///|
+/// Request to import a COCO instances JSON file. `src_json` is the
+/// path to a single `instances_*.json` file (it groups all images
+/// and annotations). `image_root` is the base directory containing
+/// the image files referenced by the JSON's `file_name` field
+/// (commonly `train2017/` or `val2017/`). `dest_label_dir` is the
+/// destination.
+#derive(FromJson, ToJson, Eq, Debug)
+pub struct ImportCocoRequest {
+  src_json : String
+  image_root : String
+  dest_label_dir : String
+}
+
+///|
+/// Result of any of the import ops. `imported_count` is the number
+/// of label files successfully written; `skipped_count` is files we
+/// could not parse or that yielded no annotations; `error_count` is
+/// hard failures (read error, write failure). `errors` is capped at
+/// 32 entries so a pathological input cannot blow up the wire reply.
+#derive(ToJson, Eq, Debug)
+pub struct ImportReply {
+  imported_count : Int32
+  skipped_count : Int32
+  error_count : Int32
+  classes : Array[String]
+  errors : Array[String]
+}
+
+///|
+/// Split a string on `\n` (trimming a trailing `\r`). Empty trailing
+/// line is dropped. Returns the array of lines.
+pub fn import_split_lines(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let n = s.length()
+  let mut start = 0
+  let mut i = 0
+  while i < n {
+    if s[i] == '\n' {
+      let mut end = i
+      if end > start && s[end - 1] == '\r' {
+        end = end - 1
+      }
+      out.push(s[start:end].to_string())
+      start = i + 1
+    }
+    i = i + 1
+  }
+  if start < n {
+    let mut end = n
+    if end > start && s[end - 1] == '\r' {
+      end = end - 1
+    }
+    out.push(s[start:end].to_string())
+  }
+  out
+}
+
+///|
+/// Split a string on whitespace (space or tab). Consecutive
+/// separators are collapsed. Returns the array of tokens.
+pub fn import_split_whitespace(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let n = s.length()
+  let mut i = 0
+  while i < n {
+    let c = s[i]
+    if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+      i = i + 1
+      continue
+    }
+    let mut j = i + 1
+    while j < n {
+      let c2 = s[j]
+      if c2 == ' ' || c2 == '\t' || c2 == '\r' || c2 == '\n' {
+        break
+      }
+      j = j + 1
+    }
+    out.push(s[i:j].to_string())
+    i = j
+  }
+  out
+}
+
+///|
+/// Locate the body of the first occurrence of `<tag>...</tag>` (or
+/// `<tag attrs>...</tag>`) starting at or after `from`. Returns the
+/// body-start offset and the offset just past the closing tag's
+/// `<`. Returns `(-1, -1)` if no such element exists. Self-closing
+/// `<tag/>` is reported as not-found (no body to return).
+pub fn xml_find_element(
+  s : String,
+  from : Int32,
+  tag : String,
+) -> (Int32, Int32) {
+  let n = s.length()
+  let open_prefix = "<" + tag
+  let open_len = open_prefix.length()
+  let close_suffix = "</" + tag + ">"
+  let close_len = close_suffix.length()
+  let mut i = from
+  while i + open_len + 1 <= n {
+    if s[i] != '<' {
+      i = i + 1
+      continue
+    }
+    // Match the `<tag` prefix.
+    let mut k = 0
+    while k < open_len && i + k < n && s[i + k] == open_prefix[k] {
+      k = k + 1
+    }
+    if k != open_len {
+      i = i + 1
+      continue
+    }
+    // Char after `<tag` must be `>`, whitespace, or `/`.
+    let after = if i + open_len < n { s[i + open_len] } else { '\u{0}' }
+    if after != '>' &&
+      after != ' ' &&
+      after != '\t' &&
+      after != '\n' &&
+      after != '\r' &&
+      after != '/' {
+      i = i + 1
+      continue
+    }
+    // Find the closing `>` of the open tag.
+    let mut j = i + open_len
+    while j < n && s[j] != '>' {
+      j = j + 1
+    }
+    if j >= n {
+      return (-1, -1)
+    }
+    // Self-closing `<tag/>` has no body.
+    if j > i && s[j - 1] == '/' {
+      return (-1, -1)
+    }
+    let body_start = j + 1
+    // Walk forward to find `</tag>`.
+    let mut p = body_start
+    while p + close_len <= n {
+      if s[p] == '<' && s[p:p + close_len] == close_suffix {
+        return (body_start, p)
+      }
+      p = p + 1
+    }
+    return (-1, -1)
+  }
+  (-1, -1)
+}
+
+///|
+/// Read the trimmed text content of `<tag>...</tag>` in `s`. Returns
+/// `""` if not found.
+pub fn xml_element_text(s : String, tag : String) -> String {
+  let (bs, be) = xml_find_element(s, 0, tag)
+  if bs < 0 {
+    return ""
+  }
+  s[bs:be].to_string().trim().to_string()
+}
+
+///|
+/// Parse a Pascal VOC `.xml` file and return one `ExportAnn` per
+/// `<object>` block. Only `<bndbox>` shapes are supported — VOC has
+/// no native polygon / keypoint concept. `<difficult>` objects are
+/// kept (we don't have a `difficult` field in our schema, so the
+/// user can post-filter from the JSON if they want to). Coordinates
+/// are returned as absolute pixel values (the `<xmin>/<ymin>/<xmax>/
+/// <ymax>` are already pixel-space in VOC). Invalid boxes
+/// (non-integer, xmin>=xmax, ymin>=ymax) are silently dropped.
+pub fn parse_voc_xml(text : String) -> Array[ExportAnn] {
+  let out : Array[ExportAnn] = []
+  let stripped = strip_bom(text)
+  let n = stripped.length()
+  let close_tag = "</object>"
+  let close_len = close_tag.length()
+  let mut from = 0
+  while from < n {
+    let (bs, be) = xml_find_element(stripped, from, "object")
+    if bs < 0 {
+      break
+    }
+    let body = stripped[bs:be].to_string()
+    let name = xml_element_text(body, "name")
+    let xmin_s = xml_element_text(body, "xmin")
+    let ymin_s = xml_element_text(body, "ymin")
+    let xmax_s = xml_element_text(body, "xmax")
+    let ymax_s = xml_element_text(body, "ymax")
+    if name != "" &&
+      xmin_s != "" &&
+      ymin_s != "" &&
+      xmax_s != "" &&
+      ymax_s != "" {
+      let xmin = parse_int_range(xmin_s, 0, xmin_s.length())
+      let ymin = parse_int_range(ymin_s, 0, ymin_s.length())
+      let xmax = parse_int_range(xmax_s, 0, xmax_s.length())
+      let ymax = parse_int_range(ymax_s, 0, ymax_s.length())
+      if xmax > xmin && ymax > ymin && xmin >= 0 && ymin >= 0 {
+        out.push({
+          shape: "rect",
+          type_: name,
+          points: [
+            (xmin.to_double(), ymin.to_double()),
+            (xmax.to_double(), ymax.to_double()),
+          ],
+        })
+      }
+    }
+    from = be + close_len
+  }
+  out
+}
+
+///|
+/// Read `classes.txt` from `dir` and return the ordered list of
+/// class names. Empty / missing file yields an empty array. Lines
+/// starting with `#` are skipped. Lines may be either bare names or
+/// `<id>\t<name>` (some YOLO writers prefix the row with an index) —
+/// we take the last whitespace-separated token as the name.
+async fn read_yolo_classes(dir : String) -> Array[String] {
+  let path = join_path(dir, "classes.txt")
+  let out : Array[String] = []
+  let data = @fs.read_binary(path) catch { _ => return out }
+  let text = @utf8.decode(data) catch { _ => return out }
+  for line in import_split_lines(text) {
+    let t = line.trim().to_string()
+    if t == "" || t.has_prefix("#") {
+      continue
+    }
+    let parts = import_split_whitespace(t)
+    if parts.length() == 0 {
+      continue
+    } else if parts.length() == 1 {
+      out.push(parts[0])
+    } else {
+      out.push(parts[parts.length() - 1])
+    }
+  }
+  out
+}
+
+///|
+/// Parse the body of one YOLO `<stem>.txt` file. Each line is
+/// `class_id x_center y_center width height` (5 numbers, normalized
+/// 0..1). A 6th token (confidence) is tolerated and ignored. Lines
+/// starting with `#` or empty lines are skipped. Returns one
+/// `ExportAnn` per valid line. `classes` is the ordered list from
+/// `classes.txt` (index = class id). `img_w` and `img_h` are the
+/// image dimensions in pixels; normalized values are denormalised
+/// to absolute pixel coordinates.
+pub fn parse_yolo_lines(
+  lines : Array[String],
+  classes : Array[String],
+  img_w : Int32,
+  img_h : Int32,
+) -> Array[ExportAnn] {
+  let out : Array[ExportAnn] = []
+  for line in lines {
+    let trimmed = line.trim().to_string()
+    if trimmed == "" || trimmed.has_prefix("#") {
+      continue
+    }
+    let parts = import_split_whitespace(trimmed)
+    if parts.length() < 5 {
+      continue
+    }
+    let class_id = parse_int_range(parts[0], 0, parts[0].length())
+    if class_id < 0 || class_id >= classes.length() {
+      continue
+    }
+    let x_c = parse_double_text(parts[1])
+    let y_c = parse_double_text(parts[2])
+    let w_n = parse_double_text(parts[3])
+    let h_n = parse_double_text(parts[4])
+    if x_c < 0.0 || y_c < 0.0 || w_n <= 0.0 || h_n <= 0.0 {
+      continue
+    }
+    let img_w_d = img_w.to_double()
+    let img_h_d = img_h.to_double()
+    if img_w_d <= 0.0 || img_h_d <= 0.0 {
+      continue
+    }
+    let w_px = w_n * img_w_d
+    let h_px = h_n * img_h_d
+    let cx_px = x_c * img_w_d
+    let cy_px = y_c * img_h_d
+    let xmin = cx_px - w_px / 2.0
+    let ymin = cy_px - h_px / 2.0
+    let xmax = cx_px + w_px / 2.0
+    let ymax = cy_px + h_px / 2.0
+    if xmax <= xmin || ymax <= ymin {
+      continue
+    }
+    out.push({
+      shape: "rect",
+      type_: classes[class_id],
+      points: [(xmin, ymin), (xmax, ymax)],
+    })
+  }
+  out
+}
+
+///|
+/// Build a normalized label JSON object from `ExportAnn[]` and the
+/// source `img_name`. Reuses the same `normalize_label_json` path
+/// the live editor uses so the imported files round-trip identically.
+fn anns_to_label_json(anns : Array[ExportAnn], img_name : String) -> Json {
+  let infos_in : Array[Json] = []
+  for ann in anns {
+    let pts : Array[Array[Double]] = []
+    for p in ann.points {
+      pts.push([p.0, p.1])
+    }
+    let shape = if ann.shape == "" {
+      infer_shape_from_points(pts)
+    } else {
+      ann.shape
+    }
+    infos_in.push(
+      Json::object(
+        Map::from_array([
+          ("id", Json::string(gen_label_id("obj"))),
+          ("shape", Json::string(shape)),
+          ("type", Json::string(ann.type_)),
+          ("points", points_to_json(pts)),
+        ]),
+      ),
+    )
+  }
+  let raw = Json::object(
+    Map::from_array([
+      ("img_name", Json::string(img_name)),
+      ("infos", Json::array(infos_in)),
+      ("bindings", Json::array([])),
+    ]),
+  )
+  normalize_label_json(raw, img_name)
+}
+
+///|
+/// Take a normalized label Json and write it to
+/// `<dest_label_dir>/<img_stem>.json` as pretty-printed text. Returns
+/// true on success, false on any write failure. `<img_stem>` is the
+/// `img_name` without its `.ext` suffix.
+async fn write_imported_label(
+  dest_label_dir : String,
+  img_name : String,
+  normalized : Json,
+) -> Bool {
+  let (stem, _) = split_stem_ext(img_name)
+  if stem == "" {
+    return false
+  }
+  let out_path = join_path(dest_label_dir, stem + ".json")
+  write_text_or_log(out_path, normalized.stringify())
+}
+
+///|
+/// Push an error message into the import reply's `errors` array,
+/// capped at 32 entries (pathological input won't blow up the wire
+/// reply).
+fn push_import_error(errors : Array[String], msg : String) -> Unit {
+  if errors.length() < 32 {
+    errors.push(msg)
+  }
+}
+
+///|
+/// Driver: walk a directory of Pascal VOC `.xml` files and write one
+/// `<file_name>.json` per file into `dest_label_dir`. `file_name` is
+/// read from each XML's `` element; fallbacks are the
+/// `<folder>/<stem>` pair, then the source filename's stem. Empty
+/// or unparseable XMLs are counted as skipped; missing source dir is
+/// a hard error.
+async fn import_voc_internal(
+  src_dir : String,
+  dest_label_dir : String,
+) -> ImportReply {
+  if src_dir == "" {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_voc_folder: src_dir is empty"],
+    }
+  }
+  if dest_label_dir == "" {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_voc_folder: dest_label_dir is empty"],
+    }
+  }
+  ensure_dir(dest_label_dir) catch {
+    e =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: [
+          "import_voc_folder: cannot create dest_label_dir '" +
+          dest_label_dir +
+          "': " +
+          e.to_string(),
+        ],
+      }
+  }
+  let names = @fs.readdir(src_dir, include_hidden=false, sort=true) catch {
+    _ =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: ["import_voc_folder: cannot read src_dir '" + src_dir + "'"],
+      }
+  }
+  let mut imported = 0
+  let mut skipped = 0
+  let classes_ordered : Array[String] = []
+  let errors : Array[String] = []
+  for name in names {
+    let lname = lower(name)
+    if !lname.has_suffix(".xml") {
+      continue
+    }
+    let src_path = join_path(src_dir, name)
+    let data = @fs.read_binary(src_path) catch {
+      e => {
+        skipped = skipped + 1
+        push_import_error(
+          errors,
+          "read failed for " + src_path + ": " + e.to_string(),
+        )
+        continue
+      }
+    }
+    let text = @utf8.decode(data) catch {
+      _ => {
+        skipped = skipped + 1
+        push_import_error(errors, "decode failed for " + src_path)
+        continue
+      }
+    }
+    // img_name: prefer ``, else `<folder>/<stem>`, else `<stem>`.
+    let stem = {
+      let (s, _) = split_stem_ext(name)
+      s
+    }
+    let folder = xml_element_text(text, "folder")
+    let fname = xml_element_text(text, "filename")
+    let img_name = if fname != "" {
+      fname
+    } else if folder != "" {
+      folder + "/" + stem + ".jpg"
+    } else {
+      stem + ".jpg"
+    }
+    let anns = parse_voc_xml(text)
+    if anns.length() == 0 {
+      skipped = skipped + 1
+      push_import_error(errors, "no <object> in " + src_path)
+      continue
+    }
+    for a in anns {
+      dedup_push(classes_ordered, a.type_)
+    }
+    let normalized = anns_to_label_json(anns, img_name)
+    if write_imported_label(dest_label_dir, img_name, normalized) {
+      imported = imported + 1
+    } else {
+      skipped = skipped + 1
+      push_import_error(errors, "write failed for " + stem + ".json")
+    }
+  }
+  {
+    imported_count: imported,
+    skipped_count: skipped,
+    error_count: errors.length(),
+    classes: classes_ordered,
+    errors,
+  }
+}
+
+///|
+/// Driver: walk a directory of YOLO `.txt` label files and write one
+/// `<file_stem>.json` per file into `dest_label_dir`. Reads
+/// `classes.txt` from `src_dir` and uses `image_dir` to denormalise
+/// bbox coordinates. Files whose stem has no matching image are
+/// skipped (we can't denormalise without image dims).
+async fn import_yolo_internal(
+  src_dir : String,
+  image_dir : String,
+  dest_label_dir : String,
+) -> ImportReply {
+  if src_dir == "" {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_yolo_folder: src_dir is empty"],
+    }
+  }
+  if image_dir == "" {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_yolo_folder: image_dir is empty"],
+    }
+  }
+  if dest_label_dir == "" {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_yolo_folder: dest_label_dir is empty"],
+    }
+  }
+  ensure_dir(dest_label_dir) catch {
+    e =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: [
+          "import_yolo_folder: cannot create dest_label_dir '" +
+          dest_label_dir +
+          "': " +
+          e.to_string(),
+        ],
+      }
+  }
+  let classes = read_yolo_classes(src_dir)
+  if classes.length() == 0 {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_yolo_folder: classes.txt missing or empty in " + src_dir],
+    }
+  }
+  let names = @fs.readdir(src_dir, include_hidden=false, sort=true) catch {
+    _ =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: ["import_yolo_folder: cannot read src_dir '" + src_dir + "'"],
+      }
+  }
+  let mut imported = 0
+  let mut skipped = 0
+  let classes_ordered : Array[String] = []
+  let errors : Array[String] = []
+  for name in names {
+    let lname = lower(name)
+    if !lname.has_suffix(".txt") || lname == "classes.txt" {
+      continue
+    }
+    let (stem, _) = split_stem_ext(name)
+    if stem == "" {
+      continue
+    }
+    let img_filename = find_image_filename(image_dir, stem)
+    if img_filename == "" {
+      skipped = skipped + 1
+      push_import_error(
+        errors,
+        "no image found in " + image_dir + " for stem " + stem,
+      )
+      continue
+    }
+    let src_path = join_path(src_dir, name)
+    let data = @fs.read_binary(src_path) catch {
+      e => {
+        skipped = skipped + 1
+        push_import_error(
+          errors,
+          "read failed for " + src_path + ": " + e.to_string(),
+        )
+        continue
+      }
+    }
+    let text = @utf8.decode(data) catch {
+      _ => {
+        skipped = skipped + 1
+        push_import_error(errors, "decode failed for " + src_path)
+        continue
+      }
+    }
+    let (img_w, img_h) = read_image_dims(join_path(image_dir, img_filename))
+    if img_w <= 0 || img_h <= 0 {
+      skipped = skipped + 1
+      push_import_error(
+        errors,
+        "cannot read image dims for " +
+        img_filename +
+        " (only PNG / JPEG / BMP / GIF / TGA / QOI are supported)",
+      )
+      continue
+    }
+    let lines = import_split_lines(text)
+    let anns = parse_yolo_lines(lines, classes, img_w, img_h)
+    if anns.length() == 0 {
+      skipped = skipped + 1
+      push_import_error(errors, "no valid lines in " + src_path)
+      continue
+    }
+    for a in anns {
+      dedup_push(classes_ordered, a.type_)
+    }
+    let normalized = anns_to_label_json(anns, img_filename)
+    if write_imported_label(dest_label_dir, img_filename, normalized) {
+      imported = imported + 1
+    } else {
+      skipped = skipped + 1
+      push_import_error(errors, "write failed for " + stem + ".json")
+    }
+  }
+  {
+    imported_count: imported,
+    skipped_count: skipped,
+    error_count: errors.length(),
+    classes: classes_ordered,
+    errors,
+  }
+}
+
+///|
+/// Driver: parse a COCO instances JSON and write one
+/// `<file_name>.json` per image with annotations into
+/// `dest_label_dir`. `image_root` is the directory holding the
+/// images referenced by the JSON's `file_name` field. Annotations
+/// lacking `bbox` (segmentation-only) are skipped with a note — our
+/// schema has no native segmentation. Categories without a `name`
+/// use the stringified `id` as the type.
+async fn import_coco_internal(
+  src_json : String,
+  image_root : String,
+  dest_label_dir : String,
+) -> ImportReply {
+  if src_json == "" {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_coco_file: src_json is empty"],
+    }
+  }
+  if dest_label_dir == "" {
+    return {
+      imported_count: 0,
+      skipped_count: 0,
+      error_count: 1,
+      classes: [],
+      errors: ["import_coco_file: dest_label_dir is empty"],
+    }
+  }
+  ensure_dir(dest_label_dir) catch {
+    e =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: [
+          "import_coco_file: cannot create dest_label_dir '" +
+          dest_label_dir +
+          "': " +
+          e.to_string(),
+        ],
+      }
+  }
+  let data = @fs.read_binary(src_json) catch {
+    e =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: [
+          "import_coco_file: cannot read src_json '" +
+          src_json +
+          "': " +
+          e.to_string(),
+        ],
+      }
+  }
+  let text = strip_bom(@utf8.decode(data) catch { _ => "" })
+  let raw = @json.parse(text) catch {
+    e =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: [
+          "import_coco_file: cannot parse JSON '" +
+          src_json +
+          "': " +
+          e.to_string(),
+        ],
+      }
+  }
+  let root_obj : Map[String, Json] = match raw {
+    Object(m) => m
+    _ =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: ["import_coco_file: top-level JSON is not an object"],
+      }
+  }
+  // Build category id -> name map.
+  let cat_id_to_name : Map[String, String] = Map::from_array([])
+  match root_obj.get("categories") {
+    Some(Array(arr)) =>
+      for entry in arr {
+        match entry {
+          Object(o) => {
+            let id = match o.get("id") {
+              Some(Number(n, ..)) => n.to_int().to_string()
+              Some(String(s)) => s
+              _ => continue
+            }
+            let name = match o.get("name") {
+              Some(String(s)) => s
+              _ => id
+            }
+            cat_id_to_name.set(id, name)
+          }
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  // Build image_id -> file_name map. We also keep an ordered array of
+  // (id, file_name) tuples so the second pass can `await` the async
+  // write call (Map::each closures are sync).
+  let image_id_to_file : Map[String, String] = Map::from_array([])
+  let image_id_to_file_order : Array[(String, String)] = []
+  match root_obj.get("images") {
+    Some(Array(arr)) =>
+      for entry in arr {
+        match entry {
+          Object(o) => {
+            let id = match o.get("id") {
+              Some(Number(n, ..)) => n.to_int().to_string()
+              Some(String(s)) => s
+              _ => continue
+            }
+            let file = match o.get("file_name") {
+              Some(String(s)) => s
+              _ => continue
+            }
+            image_id_to_file.set(id, file)
+            image_id_to_file_order.push((id, file))
+          }
+          _ => ()
+        }
+      }
+    _ =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: ["import_coco_file: no `images` array"],
+      }
+  }
+  // Group annotations by image_id.
+  let anns_by_image : Map[String, Array[ExportAnn]] = Map::from_array([])
+  let mut skipped_no_bbox = 0
+  match root_obj.get("annotations") {
+    Some(Array(arr)) =>
+      for entry in arr {
+        match entry {
+          Object(o) => {
+            let image_id = match o.get("image_id") {
+              Some(Number(n, ..)) => n.to_int().to_string()
+              Some(String(s)) => s
+              _ => {
+                skipped_no_bbox = skipped_no_bbox + 1
+                continue
+              }
+            }
+            let category_id = match o.get("category_id") {
+              Some(Number(n, ..)) => n.to_int().to_string()
+              Some(String(s)) => s
+              _ => {
+                skipped_no_bbox = skipped_no_bbox + 1
+                continue
+              }
+            }
+            let cat_name = match cat_id_to_name.get(category_id) {
+              Some(n) => n
+              None => category_id
+            }
+            // bbox = [x, y, w, h] in absolute pixel coords (or
+            // normalized — COCO spec is absolute; we honour absolute
+            // and trust upstream datasets to be consistent).
+            match o.get("bbox") {
+              Some(Array(bbox_arr)) =>
+                if bbox_arr.length() >= 4 {
+                  let x = match bbox_arr[0] {
+                    Number(n, ..) => n
+                    _ => 0.0
+                  }
+                  let y = match bbox_arr[1] {
+                    Number(n, ..) => n
+                    _ => 0.0
+                  }
+                  let w = match bbox_arr[2] {
+                    Number(n, ..) => n
+                    _ => 0.0
+                  }
+                  let h = match bbox_arr[3] {
+                    Number(n, ..) => n
+                    _ => 0.0
+                  }
+                  if w > 0.0 && h > 0.0 {
+                    let ann : ExportAnn = {
+                      shape: "rect",
+                      type_: cat_name,
+                      points: [(x, y), (x + w, y + h)],
+                    }
+                    match anns_by_image.get(image_id) {
+                      Some(list) => list.push(ann)
+                      None => anns_by_image.set(image_id, [ann])
+                    }
+                  } else {
+                    skipped_no_bbox = skipped_no_bbox + 1
+                  }
+                } else {
+                  skipped_no_bbox = skipped_no_bbox + 1
+                }
+              _ => skipped_no_bbox = skipped_no_bbox + 1
+            }
+          }
+          _ => skipped_no_bbox = skipped_no_bbox + 1
+        }
+      }
+    _ =>
+      return {
+        imported_count: 0,
+        skipped_count: 0,
+        error_count: 1,
+        classes: [],
+        errors: ["import_coco_file: no `annotations` array"],
+      }
+  }
+  let _ = skipped_no_bbox
+  // Walk image_id_to_file in id order and write one label per image
+  // with annotations.
+  let mut imported = 0
+  let mut skipped = 0
+  let classes_ordered : Array[String] = []
+  let errors : Array[String] = []
+  for entry in image_id_to_file_order {
+    let (id_str, file_name) = entry
+    let anns_opt = anns_by_image.get(id_str)
+    let anns : Array[ExportAnn] = match anns_opt {
+      Some(a) => a
+      None => []
+    }
+    if anns.length() == 0 {
+      skipped = skipped + 1
+      continue
+    }
+    // The dest image filename is `<file_name>` (basename). If the
+    // COCO `file_name` includes a subdirectory like `train2017/...`,
+    // we strip it so the resulting JSON keys match the basename that
+    // the user will load via `list_images`.
+    let (_, basename) = split_dir_name(file_name)
+    let img_name = if basename != "" { basename } else { file_name }
+    for a in anns {
+      dedup_push(classes_ordered, a.type_)
+    }
+    let normalized = anns_to_label_json(anns, img_name)
+    if write_imported_label(dest_label_dir, img_name, normalized) {
+      imported = imported + 1
+    } else {
+      skipped = skipped + 1
+      push_import_error(errors, "write failed for " + img_name + ".json")
+    }
+  }
+  let _ = image_root
+  {
+    imported_count: imported,
+    skipped_count: skipped,
+    error_count: errors.length(),
+    classes: classes_ordered,
+    errors,
+  }
+}
+
+// ---------------------------------------------------------------------
+// op_handlers — thin wrappers that validate the request, run the
+// internal driver, and let any error propagate as a structured
+// failure to the typed IPC layer.
+// ---------------------------------------------------------------------
+
+///|
+async fn op_import_voc_folder(req : ImportVocRequest) -> ImportReply {
+  if req.src_dir == "" {
+    fail("import_voc_folder: src_dir is empty")
+  }
+  if req.dest_label_dir == "" {
+    fail("import_voc_folder: dest_label_dir is empty")
+  }
+  import_voc_internal(req.src_dir, req.dest_label_dir)
+}
+
+///|
+async fn op_import_yolo_folder(req : ImportYoloRequest) -> ImportReply {
+  if req.src_dir == "" {
+    fail("import_yolo_folder: src_dir is empty")
+  }
+  if req.image_dir == "" {
+    fail("import_yolo_folder: image_dir is empty")
+  }
+  if req.dest_label_dir == "" {
+    fail("import_yolo_folder: dest_label_dir is empty")
+  }
+  import_yolo_internal(req.src_dir, req.image_dir, req.dest_label_dir)
+}
+
+///|
+async fn op_import_coco_file(req : ImportCocoRequest) -> ImportReply {
+  if req.src_json == "" {
+    fail("import_coco_file: src_json is empty")
+  }
+  if req.dest_label_dir == "" {
+    fail("import_coco_file: dest_label_dir is empty")
+  }
+  import_coco_internal(req.src_json, req.image_root, req.dest_label_dir)
 }
