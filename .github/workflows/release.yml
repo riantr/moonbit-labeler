@@ -77,7 +77,7 @@ env:
   # newest release that builds on the pinned 0.10.22 toolchain, and it
   # produces the same bundle shape -- verified locally: 244 files bundled,
   # `LunaPack verify` OK, 259,145,088 B (247.1 MiB).
-  LUNAPACK_VERSION: "0.1.31"
+  LUNAPACK_VERSION: "0.1.32"
 
 jobs:
   bundle:
@@ -268,16 +268,24 @@ jobs:
       # The single-file bundle: one download for the user, no unzip step.
       # lz4 beats gzip here because the payload is mostly already-compressed
       # CEF binaries, and it is roughly 40% smaller than the zip.
+      #
+      # LunaPack 0.1.32: --version-file reads the version from moon.mod
+      # directly; --checksum-file writes the sha256sum line for the bundle
+      # into target/proton-dist/checksums.txt; --icon-verify reads the icon
+      # back from the bundle and compares it with the application's.
       - name: Build the single-file bundle
         run: |
-          $version = (Select-String -Path moon.mod -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           LunaPack bundle `
             -i target/proton-dist/moonbit-labeler/moonbit-labeler.exe `
-            -o "target/proton-dist/moonbit-labeler-$version-bundle.exe" `
+            -o "target/proton-dist/moonbit-labeler-bundle.exe" `
             --Files target/proton-dist/moonbit-labeler `
             --compression-method lz4 `
             --name moonbit-labeler `
-            --version $version
+            --version-file moon.mod `
+            --checksum-file target/proton-dist/checksums.txt `
+            --icon-verify
+          $version = (Select-String -Path moon.mod -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          Rename-Item "target/proton-dist/moonbit-labeler-bundle.exe" "moonbit-labeler-$version-bundle.exe"
           Get-Item "target/proton-dist/moonbit-labeler-$version-bundle.exe" | ForEach-Object { "bundle: $($_.Length) bytes" }
 
       # Re-extracts the bundle and checksums every entry. This is the gate
@@ -307,7 +315,8 @@ jobs:
 
           $assets = @(
             "target/proton-dist/moonbit-labeler-$version.zip",
-            "target/proton-dist/moonbit-labeler-$version-bundle.exe"
+            "target/proton-dist/moonbit-labeler-$version-bundle.exe",
+            "target/proton-dist/checksums.txt"
           )
           foreach ($a in $assets) {
             if (-not (Test-Path $a)) { throw "release asset missing: $a" }
@@ -337,26 +346,23 @@ jobs:
       # checksum, a truncated download is indistinguishable from a
       # working one until the user tries to run it.
       #
+      # The bundle's line was already written by LunaPack's
+      # --checksum-file in the bundle step. This step appends the zip's
+      # line to the same file.
+      #
       # SHA256, not MD5: MD5 is collision-broken and trivial to forge;
       # SHA256 is the modern floor. The format is the same as
       # `sha256sum` output, so `sha256sum -c checksums.txt` works.
-      - name: Generate checksums
+      - name: Generate checksums (zip)
         run: |
           $version = (Select-String -Path moon.mod -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          $assets = @(
-            "target/proton-dist/moonbit-labeler-$version.zip",
-            "target/proton-dist/moonbit-labeler-$version-bundle.exe"
-          )
-          $lines = @()
-          foreach ($a in $assets) {
-            $hash = (Get-FileHash -Path $a -Algorithm SHA256).Hash.ToLower()
-            $name = Split-Path $a -Leaf
-            $lines += "$hash  $name"
-            Write-Host "$hash  $name"
-          }
-          $out = "target/proton-dist/checksums.txt"
-          [IO.File]::WriteAllLines($out, $lines)
-          Get-Item $out | ForEach-Object { "checksums: $($_.Length) bytes" }
+          $zip = "target/proton-dist/moonbit-labeler-$version.zip"
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+          $name = Split-Path $zip -Leaf
+          $line = "$hash  $name"
+          Add-Content -Path "target/proton-dist/checksums.txt" -Value $line
+          Write-Host $line
+          Get-Item "target/proton-dist/checksums.txt" | ForEach-Object { "checksums: $($_.Length) bytes" }
 
       - name: Upload checksums
         env:
