@@ -43,10 +43,10 @@ runnable binaries are attached to the release.
 
 | Asset | Size | What it is |
 |---|---:|---|
-| [`moonbit-labeler-0.2.20-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20-bundle.exe) | 247 MiB | One file — a self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle. Run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
-| [`moonbit-labeler-0.2.20.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.20/moonbit-labeler-0.2.20.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
+| [`moonbit-labeler-0.2.22-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.22/moonbit-labeler-0.2.22-bundle.exe) | 247 MiB | One file — a self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle. Run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
+| [`moonbit-labeler-0.2.22.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.22/moonbit-labeler-0.2.22.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
 
-Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.20>
+Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.22>
 
 Both are **Windows x86-64** and self-contained: unzip (or just run the
 bundle) on any Windows 10+ machine and double-click `moonbit-labeler.exe`.
@@ -78,7 +78,7 @@ proton_cli package --format app
 # Output: target\proton-dist\moonbit-labeler\moonbit-labeler.exe
 
 # Ship it: zip the staged directory (see "Build & run" for why not `tar -a`)
-python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.20.zip
+python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.22.zip
 ```
 
 `moon update` refreshes the local registry index. It does **not** change the
@@ -353,7 +353,7 @@ script:
 
 ```powershell
 proton_cli package --format app          # stage the app only
-python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.20.zip
+python scripts\make_zip.py target\proton-dist\moonbit-labeler target\proton-dist\moonbit-labeler-0.2.22.zip
 ```
 
 `scripts/make_zip.py` is used rather than the obvious one-liners,
@@ -391,11 +391,11 @@ moon install riantr/LunaPack@0.1.31     # native build -> ~/.moon/bin/LunaPack.e
 proton_cli package --format app         # stage the app first
 LunaPack bundle `
   -i target/proton-dist/moonbit-labeler/moonbit-labeler.exe `
-  -o target/proton-dist/moonbit-labeler-0.2.20-bundle.exe `
+  -o target/proton-dist/moonbit-labeler-0.2.22-bundle.exe `
   --Files target/proton-dist/moonbit-labeler `
   --compression-method lz4 `
-  --name moonbit-labeler --version 0.2.20
-LunaPack verify target/proton-dist/moonbit-labeler-0.2.20-bundle.exe
+  --name moonbit-labeler --version 0.2.22
+LunaPack verify target/proton-dist/moonbit-labeler-0.2.22-bundle.exe
 ```
 
 Two things matter here. The `bundle` **subcommand** is used, never the
@@ -408,7 +408,7 @@ produces carries the payload but does not start on its own.
 Any bundle can be inspected without unpacking it:
 
 ```powershell
-LunaPack info target/proton-dist/moonbit-labeler-0.2.20-bundle.exe
+LunaPack info target/proton-dist/moonbit-labeler-0.2.22-bundle.exe
 ```
 
 ### What is inside the bundle
@@ -579,14 +579,14 @@ The backend is published to mooncakes.io, so another MoonBit project can
 depend on it without the CEF runtime and without this source tree:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.20
+moon add riantr/moonbit_labeler@0.2.22
 ```
 
 which pins the dependency in `moon.mod`:
 
 ```
 import {
-  "riantr/moonbit_labeler@0.2.20",
+  "riantr/moonbit_labeler@0.2.22",
 }
 ```
 
@@ -687,7 +687,7 @@ checks, builds and runs them:
 
 ```sh
 examples/consumer/run.sh          # the version in moon.mod, or the latest published one
-examples/consumer/run.sh 0.2.20   # a specific version
+examples/consumer/run.sh 0.2.22   # a specific version
 ```
 
 The `consumer (published package, ubuntu, native)` CI job runs exactly
