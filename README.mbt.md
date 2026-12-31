@@ -29,6 +29,7 @@ release:
 |---|---:|---|
 | [`moonbit-labeler-0.2.21-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/moonbit-labeler-0.2.21-bundle.exe) | 247 MiB | One file. A self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle: run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
 | [`moonbit-labeler-0.2.21.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/moonbit-labeler-0.2.21.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
+| [`checksums.txt`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/checksums.txt) | < 1 KiB | SHA256 checksums of both assets above. |
 
 Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.21>
 
@@ -37,6 +38,24 @@ the bundle) on any Windows 10+ machine and double-click
 `moonbit-labeler.exe`. The app finds its frontend through the resource
 directory (`<exe dir>/Resources`), so it starts from any working
 directory.
+
+### Verify a download
+
+After downloading, check that the file was not corrupted in transit:
+
+```sh
+# macOS / Linux:
+shasum -a 256 moonbit-labeler-0.2.21.zip
+shasum -a 256 moonbit-labeler-0.2.21-bundle.exe
+
+# Windows (PowerShell):
+Get-FileHash moonbit-labeler-0.2.21.zip -Algorithm SHA256
+Get-FileHash moonbit-labeler-0.2.21-bundle.exe -Algorithm SHA256
+```
+
+Compare the output against [`checksums.txt`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/checksums.txt).
+The CI pipeline verifies each asset's SHA256 after upload, so a mismatch
+means the download was corrupted — re-download and try again.
 
 If you only want the backend, take the module from this page instead — no
 CEF runtime, no 187 MiB download:
