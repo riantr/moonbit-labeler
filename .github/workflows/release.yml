@@ -329,3 +329,91 @@ jobs:
           }
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
+
+      # SHA256 checksums: the user needs a way to verify that a
+      # download was not corrupted in transit. LunaPack verify only
+      # checks the bundle on the CI runner before upload; it says
+      # nothing about what the user gets back. Without a published
+      # checksum, a truncated download is indistinguishable from a
+      # working one until the user tries to run it.
+      #
+      # SHA256, not MD5: MD5 is collision-broken and trivial to forge;
+      # SHA256 is the modern floor. The format is the same as
+      # `sha256sum` output, so `sha256sum -c checksums.txt` works.
+      - name: Generate checksums
+        run: |
+          $version = (Select-String -Path moon.mod -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $assets = @(
+            "target/proton-dist/moonbit-labeler-$version.zip",
+            "target/proton-dist/moonbit-labeler-$version-bundle.exe"
+          )
+          $lines = @()
+          foreach ($a in $assets) {
+            $hash = (Get-FileHash -Path $a -Algorithm SHA256).Hash.ToLower()
+            $name = Split-Path $a -Leaf
+            $lines += "$hash  $name"
+            Write-Host "$hash  $name"
+          }
+          $out = "target/proton-dist/checksums.txt"
+          [IO.File]::WriteAllLines($out, $lines)
+          Get-Item $out | ForEach-Object { "checksums: $($_.Length) bytes" }
+
+      - name: Upload checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ inputs.tag }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          gh release upload $tag --repo $env:GITHUB_REPOSITORY --clobber target/proton-dist/checksums.txt
+
+      # Post-upload verification: download the assets back from the
+      # release and verify their SHA256 matches what was just uploaded.
+      # This catches a silent upload corruption (a rare but real
+      # GitHub API failure mode) that the pre-upload LunaPack verify
+      # cannot see.
+      - name: Verify uploaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ inputs.tag }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          $version = (Select-String -Path moon.mod -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $tmp = "_build\verify-download"
+          New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+
+          # Download both assets and checksums.txt
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "moonbit-labeler-$version.zip" --dir $tmp
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "moonbit-labeler-$version-bundle.exe" --dir $tmp
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "checksums.txt" --dir $tmp
+
+          # Verify each asset's SHA256 against checksums.txt
+          $checksums = Get-Content "$tmp\checksums.txt"
+          $ok = $true
+          foreach ($line in $checksums) {
+            $parts = $line -split '\s+', 2
+            $expected = $parts[0]
+            $name = $parts[1].Trim()
+            $path = Join-Path $tmp $name
+            if (-not (Test-Path $path)) {
+              Write-Host "MISSING: $name"
+              $ok = $false
+              continue
+            }
+            $actual = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $expected) {
+              Write-Host "MISMATCH: $name"
+              Write-Host "  expected: $expected"
+              Write-Host "  actual:   $actual"
+              $ok = $false
+            } else {
+              Write-Host "OK: $name"
+            }
+          }
+          if (-not $ok) { throw "post-upload verification failed" }
+          Write-Host "All assets verified OK"
