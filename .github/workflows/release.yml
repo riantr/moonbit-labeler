@@ -118,22 +118,24 @@ jobs:
         run: moon update
 
       # proton_cli is an ordinary mooncakes binary package. It is
-      # installed @latest on purpose (owner request 2026-12-30): all
-      # published Proton modules share one lockstep version, but the CLI
-      # tracks the newest release while moon.mod pins the framework to a
-      # specific version. The tradeoff is accepted: the CLI only needs to
-      # build under the pinned toolchain, and the framework version that
-      # actually compiles the app comes from moon.mod.
+      # installed unpinned on purpose (owner request 2026-12-30): `moon
+      # install moonbit-community/proton_cli` (no @version) resolves the
+      # newest published release. All published Proton modules share one
+      # lockstep version, but the CLI tracks the newest release while
+      # moon.mod pins the framework to a specific version. The tradeoff is
+      # accepted: the CLI only needs to build under the pinned toolchain,
+      # and the framework version that actually compiles the app comes
+      # from moon.mod.
       #
       # Measured 2026-12-30: `moon install
-      # moonbit-community/proton_cli@latest` (= 0.12.2 at that date)
+      # moonbit-community/proton_cli` (= 0.12.2 at that date)
       # builds under 0.10.22+124d61d05.
       #
       # The CLI version is also a SCHEMA pin: 0.11.x reads `frontend.before_dev` as
       # `{ "program": ..., "args": [...] }` and rejects the 0.10.x string
       # form, so proton.project.json and the CLI must move together.
       - name: Install proton_cli
-        run: moon install moonbit-community/proton_cli@latest
+        run: moon install moonbit-community/proton_cli
 
       # Populates the CEF runtime store that proton/build.mjs points the
       # linker at, and installs the `cef_process.exe` subprocess binary.
