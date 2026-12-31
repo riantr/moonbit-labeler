@@ -384,6 +384,11 @@ The backend is published to mooncakes.io, so another MoonBit project can
 depend on it without the CEF runtime and without the source tree:
 
 ```sh
+# From inside an EXISTING MoonBit project (one that already has a
+# moon.mod). `moon add` writes the import into that project's moon.mod;
+# running it outside a project fails with "not in a Moon project".
+# If you do not have one yet, create it first:
+#   moon new my_consumer && cd my_consumer
 moon add riantr/moonbit_labeler@0.2.21
 ```
 
