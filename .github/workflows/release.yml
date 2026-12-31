@@ -275,17 +275,20 @@ jobs:
       # back from the bundle and compares it with the application's.
       - name: Build the single-file bundle
         run: |
+          # The version must be in the output name BEFORE LunaPack writes
+          # the --checksum-file line: the checksum line names the file as it
+          # exists at that moment, so renaming afterwards leaves checksums.txt
+          # pointing at a name the release never had.
+          $version = (Select-String -Path moon.mod -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           LunaPack bundle `
             -i target/proton-dist/moonbit-labeler/moonbit-labeler.exe `
-            -o "target/proton-dist/moonbit-labeler-bundle.exe" `
+            -o "target/proton-dist/moonbit-labeler-$version-bundle.exe" `
             --Files target/proton-dist/moonbit-labeler `
             --compression-method lz4 `
             --name moonbit-labeler `
             --version-file moon.mod `
             --checksum-file target/proton-dist/checksums.txt `
             --icon-verify
-          $version = (Select-String -Path moon.mod -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          Rename-Item "target/proton-dist/moonbit-labeler-bundle.exe" "moonbit-labeler-$version-bundle.exe"
           Get-Item "target/proton-dist/moonbit-labeler-$version-bundle.exe" | ForEach-Object { "bundle: $($_.Length) bytes" }
 
       # Re-extracts the bundle and checksums every entry. This is the gate
