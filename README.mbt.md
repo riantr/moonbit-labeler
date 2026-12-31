@@ -20,18 +20,18 @@ schema variant, not a domain requirement.
 
 **This module is the backend, not the application.** What mooncakes.io
 serves here is the MoonBit *source* package: the "Download zip" link in
-the sidebar is that source, and `moon add riantr/moonbit_labeler@0.2.21`
+the sidebar is that source, and `moon add riantr/moonbit_labeler@0.2.22`
 compiles it into your own project. The runnable desktop app is a separate
 download, produced by the release CI job and attached to the GitHub
 release:
 
 | Asset | Size | What it is |
 |---|---:|---|
-| [`moonbit-labeler-0.2.21-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/moonbit-labeler-0.2.21-bundle.exe) | 247 MiB | One file. A self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle: run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
-| [`moonbit-labeler-0.2.21.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/moonbit-labeler-0.2.21.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
-| [`checksums.txt`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/checksums.txt) | < 1 KiB | SHA256 checksums of both assets above. |
+| [`moonbit-labeler-0.2.22-bundle.exe`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.22/moonbit-labeler-0.2.22-bundle.exe) | 247 MiB | One file. A self-extracting [LunaPack](https://github.com/riantr/LunaPack) bundle: run it and it unpacks itself into a `.lunapack/` cache directory next to the executable. |
+| [`moonbit-labeler-0.2.22.zip`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.22/moonbit-labeler-0.2.22.zip) | 187 MiB | The staged application directory: `moonbit-labeler.exe` plus the CEF runtime beside it. |
+| [`checksums.txt`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.22/checksums.txt) | < 1 KiB | SHA256 checksums of both assets above. |
 
-Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.21>
+Release page: <https://github.com/riantr/moonbit-labeler/releases/tag/v0.2.22>
 
 Both are **Windows x86-64** and need nothing installed: unzip (or just run
 the bundle) on any Windows 10+ machine and double-click
@@ -45,15 +45,15 @@ After downloading, check that the file was not corrupted in transit:
 
 ```sh
 # macOS / Linux:
-shasum -a 256 moonbit-labeler-0.2.21.zip
-shasum -a 256 moonbit-labeler-0.2.21-bundle.exe
+shasum -a 256 moonbit-labeler-0.2.22.zip
+shasum -a 256 moonbit-labeler-0.2.22-bundle.exe
 
 # Windows (PowerShell):
-Get-FileHash moonbit-labeler-0.2.21.zip -Algorithm SHA256
-Get-FileHash moonbit-labeler-0.2.21-bundle.exe -Algorithm SHA256
+Get-FileHash moonbit-labeler-0.2.22.zip -Algorithm SHA256
+Get-FileHash moonbit-labeler-0.2.22-bundle.exe -Algorithm SHA256
 ```
 
-Compare the output against [`checksums.txt`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.21/checksums.txt).
+Compare the output against [`checksums.txt`](https://github.com/riantr/moonbit-labeler/releases/download/v0.2.22/checksums.txt).
 The CI pipeline verifies each asset's SHA256 after upload, so a mismatch
 means the download was corrupted — re-download and try again.
 
@@ -61,7 +61,7 @@ If you only want the backend, take the module from this page instead — no
 CEF runtime, no 187 MiB download:
 
 ```sh
-moon add riantr/moonbit_labeler@0.2.21
+moon add riantr/moonbit_labeler@0.2.22
 ```
 
 ## Using the app
@@ -303,7 +303,7 @@ Zip the staged directory with the bundled script instead:
 
 ```sh
 python scripts/make_zip.py target/proton-dist/moonbit-labeler \
-    target/proton-dist/moonbit-labeler-0.2.21.zip
+    target/proton-dist/moonbit-labeler-0.2.22.zip
 ```
 
 It writes a spec-compliant archive — forward-slash entry names, the
@@ -390,14 +390,14 @@ depend on it without the CEF runtime and without the source tree:
 # running it outside a project fails with "not in a Moon project".
 # If you do not have one yet, create it first:
 #   moon new my_consumer && cd my_consumer
-moon add riantr/moonbit_labeler@0.2.21
+moon add riantr/moonbit_labeler@0.2.22
 ```
 
 which pins the dependency in `moon.mod`:
 
 ```
 import {
-  "riantr/moonbit_labeler@0.2.21",
+  "riantr/moonbit_labeler@0.2.22",
 }
 ```
 
