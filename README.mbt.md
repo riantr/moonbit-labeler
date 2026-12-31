@@ -64,6 +64,139 @@ CEF runtime, no 187 MiB download:
 moon add riantr/moonbit_labeler@0.2.21
 ```
 
+## Using the app
+
+### 1. Open a dataset
+
+Launch `moonbit-labeler.exe`, click **📁 Browse**, pick a dataset folder,
+then click **载入**. A dataset folder is any
+directory of images — `.jpg` / `.png` / `.bmp` — optionally with a
+`Label@<name>/` subfolder for existing annotations. The sidebar lists every
+image; the canvas shows the selected one.
+
+For **video**, point the browser at a folder of `.mp4` / `.mov` / `.mkv` /
+`.avi` / `.webm` / `.m4v` files (or a `Video@<name>/` subfolder). The app
+switches to per-frame mode: each frame gets its own annotation set, and
+the timeline strip below the canvas scrubs between frames.
+
+### 2. Define classes
+
+Type a class name in the toolbar's class input (or pick one from the
+class list in the sidebar), then draw. A class is a name plus a color —
+every annotation is drawn in its class color. The class list is saved
+with the dataset (`classes.json` next to the labels) so the labels stay
+self-describing.
+
+The **工具** menu carries the batch operations: **rename a class** — for
+the current image or the whole dataset (rewrites every label that uses it,
+including already-saved files) — and **add/remove prefix/suffix**, which
+renames classes in bulk (e.g. adding a dataset tag before a merge).
+**重新扫描类别** rescans the label files for class names the list has
+not seen yet. **设置** saves and loads the class list to a file.
+
+### 3. Annotate
+
+Five tools, all in the toolbar (or hotkeys):
+
+| Tool | Hotkey | What it does |
+|---|---|---|
+| **Select** | `V` | Move, resize and re-color existing shapes. |
+| **Rectangle** | `R` | Drag out a bounding box. |
+| **Polygon** | `P` | Click vertices; double-click (or Enter) to close. |
+| **Keypoint** | `K` | Click points of interest (eyes, wheels, …). |
+| **Binding** | `B` | Link a keypoint to a rectangle — e.g. a keypoint belongs to its bounding box. |
+
+Editing: `Ctrl+Z` undo, `Ctrl+Y` redo, `Ctrl+S` or **保存** writes the
+current image immediately, **保存整个文件夹** writes every image at once.
+The app also autosaves (debounced — 600 ms by default, adjustable in
+**设置**), so an accidental close never loses the last few edits.
+
+### 4. Where labels go
+
+One JSON per image, written **next to the image** — no separate
+export step is needed to keep annotating:
+
+```
+<dataset>/
+├── 1800003_0.jpg
+├── 1800003_1.jpg
+└── Label@<dataset>/         # or Label/ — the app finds either
+    ├── 1800003_0.json
+    └── 1800003_1.json
+```
+
+```json
+{
+  "img_name": "1800003_0.jpg",
+  "infos": [
+    { "id": "obj_abc12", "shape": "polygon", "type": "scissors",
+      "points": [[120, 80], [180, 90], [200, 200], [110, 220]] }
+  ],
+  "bindings": []
+}
+```
+
+`shape` is `rectangle` / `polygon` / `keypoint`; `type` is the class
+name; `points` are pixel coordinates. A **legacy CARS-dataset** label
+(string points like `"120,80;180,90;..."`, no `id`, shape inferred from
+the point count) loads and saves through the same code path — the
+normalizer upgrades it to the modern form on write.
+
+**Video labels** use the same file, with a `frame_labels` array instead of
+a flat `infos`:
+
+```json
+{
+  "img_name": "clip_001.mp4",
+  "infos": [],
+  "bindings": [],
+  "frame_labels": [
+    { "frames": [12], "infos": [ … ], "bindings": [ … ] },
+    { "frames": [24, 25], "infos": [ … ], "bindings": [ … ] }
+  ]
+}
+```
+
+`⎘ 复制到下一帧` copies the current frame's annotations to the next one —
+for tracking a slowly-moving object across a clip.
+
+### 5. Export / import
+
+The **文件** menu (and the `--stdio` bridge) expose the converters:
+
+| Op | Direction | Format |
+|---|---|---|
+| `export_voc_folder` | out | Pascal VOC XML per image, one folder |
+| `export_yolo_folder` | out | YOLO `.txt` per image + `classes.txt` + split layout |
+| `import_voc_folder` | in | VOC XML → label JSON |
+| `import_yolo_folder` | in | YOLO `.txt` → label JSON |
+| `import_coco_file` | in | COCO JSON → label JSON |
+
+YOLO export asks for a train/val/test split ratio and writes
+`train.txt` / `val.txt` / `test.txt` index files; COCO import maps
+`bbox` + `segmentation` + `keypoints` onto the three shapes.
+
+### 6. Driving it headless (`--stdio`)
+
+The same executable runs without CEF — a JSON-RPC bridge, one JSON object
+per line on stdin, one response per line on stdout:
+
+```sh
+moonbit-labeler.exe --stdio
+```
+
+```json
+{"op": "list_images", "payload": {"folder": "D:/dataset"}}
+{"op": "save_label", "payload": {"img_name": "1800003_0.jpg", "text": "{\"infos\":[],\"bindings\":[]}"}}
+```
+
+All 27 ops are available (`dispatch_op_list()` prints them); the typed
+request/response structs live in `extensions/labeler/extension.mbt`. This
+is the entry point for automation: a Python/Qt shell, a Go service, or
+another MoonBit project can drive the whole pipeline without the UI.
+(See [Embedding the backend without CEF](#embedding-the-backend-without-cef)
+below for the MoonBit-native path.)
+
 ## Build from source
 
 ### Prerequisites
